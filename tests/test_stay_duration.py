@@ -1,5 +1,6 @@
 import unittest
 
+from yingbian.generate import _far_anchor
 from yingbian.poi import Poi, recommended_stay, stay_minutes_for
 
 
@@ -52,6 +53,47 @@ class StayDurationTest(unittest.TestCase):
     def test_food_and_cafe_keep_their_own_tier(self):
         self.assertEqual(stay_minutes_for(_poi("某某餐厅", category="food")), 60)
         self.assertEqual(stay_minutes_for(_poi("某某咖啡馆", category="cafe")), 40)
+
+
+
+class FarAnchorTest(unittest.TestCase):
+    """B：远点占半天 —— 单程远 + 要玩半天的点，当天不该再塞市区点。"""
+
+    def _at(self, name, km, category="sight"):
+        # 以 (113.3, 23.1) 为原点，按 1 度纬度约 111 公里算距离
+        return Poi(
+            id="x",
+            name=name,
+            category=category,
+            indoor=False,
+            lng=113.3,
+            lat=23.1 + km / 111.0,
+            stay_min=90,
+        )
+
+    def _origin(self):
+        return self._at("出发点", 0.0)
+
+    def test_far_theme_park_becomes_anchor(self):
+        picks = [(self._at("广州长隆旅游度假区", 13), 0, 270, 0)]
+        anchor, km = _far_anchor(picks, self._origin())
+        self.assertIsNotNone(anchor)
+        self.assertGreaterEqual(km, 12)
+
+    def test_near_theme_park_is_not_anchor(self):
+        picks = [(self._at("长隆旅游度假区", 3), 0, 270, 0)]
+        anchor, _ = _far_anchor(picks, self._origin())
+        self.assertIsNone(anchor)
+
+    def test_far_short_visit_is_not_anchor(self):
+        picks = [(self._at("某古镇", 20), 0, 90, 0)]
+        anchor, _ = _far_anchor(picks, self._origin())
+        self.assertIsNone(anchor)
+
+    def test_empty_picks(self):
+        anchor, km = _far_anchor([], self._origin())
+        self.assertIsNone(anchor)
+        self.assertEqual(km, 0.0)
 
 
 if __name__ == "__main__":

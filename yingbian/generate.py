@@ -382,6 +382,27 @@ def _score_poi(
     return score, reasons, True
 
 
+def _far_anchor(
+    picks: list[tuple[Poi, int, int, int]],
+    origin: Poi,
+) -> tuple[Poi | None, float]:
+    """当天是否有"远 + 要玩半天"的主点，有就返回它和距离（公里）。
+
+    判定：单程直线距离 ≥ 12 公里（约 25 分钟车程）且建议停留 ≥ 3 小时。
+    这样的点不该和市区点混在同一天。
+    """
+    FAR_KM = 12.0
+    best: Poi | None = None
+    best_km = 0.0
+    for poi, _arrive, _leave, _transit in picks:
+        if recommended_stay(poi)[0] < 180:
+            continue
+        km = distance_m(origin, poi) / 1000
+        if km >= FAR_KM and km > best_km:
+            best, best_km = poi, km
+    return best, best_km
+
+
 def _ordered_pick(
     origin: Poi,
     pool: list[Poi],
@@ -726,6 +747,8 @@ def generate(prefs: Preferences) -> dict:
         raise RuntimeError(f"在「{prefs.city}」没搜到符合偏好的地点，换个兴趣词试试")
 
     warnings: list[str] = []
+    # 有几天是"远点日"（当天主要就一个远的主点）；这种日子点少是正常的
+    far_anchor_days = 0
     origin = _pick_origin(prefs, must_pois + candidates, warnings, must_pois)
     first_leg_limit = _first_leg_limit(
         origin,
@@ -813,6 +836,12 @@ def generate(prefs: Preferences) -> dict:
         # 第 2 天起从"昨晚住的那家"出发；没填酒店就沿用上一站
         last_night = lodging_pois[day - 2] if day >= 2 and day - 2 < len(lodging_pois) else None
         day_origin = current if day == 1 else (last_night or current)
+        # 昨天玩了一整天远点、又没定住宿：今天按"回到市区"算，
+        # 否则起点还停在远点，市区所有点都会被判成"超过通勤上限"。
+        if day > 1 and last_night is None and far_anchor_days > 0:
+            center = _city_center(pool)
+            if center is not None:
+                day_origin = center
 
         picks: list[tuple[Poi, int, int, int]] = []
         if day == 1 and must_pois:
@@ -833,6 +862,57 @@ def generate(prefs: Preferences) -> dict:
 
         if day > 1:
             current = day_origin
+
+        # ── 一天最多一个"要玩半天"的点 ───────────────────
+        # 不然会出现"长隆野生动物世界 4.5h + 长隆欢乐世界 4.5h"这种 9 小时连轴转。
+        long_picks = [p for p in picks if recommended_stay(p[0])[0] >= 180]
+        if len(long_picks) > 1:
+            keep = long_picks[0]
+            picks = [
+                p
+                for p in picks
+                if p is keep or recommended_stay(p[0])[0] < 180
+            ]
+
+        # 前一天已经是"远点日"（比如玩了一整天长隆），今天回到市区：
+        # 连续两天重型园区既不现实，也不像人安排的行程。
+        if far_anchor_days > 0:
+            must_names = {p.name for p in must_pois}
+            city_picks = [
+                p
+                for p in picks
+                if recommended_stay(p[0])[0] < 180 or p[0].name in must_names
+            ]
+            if city_picks:
+                picks = city_picks
+
+        # ── 远点占半天（B）────────────────────────────────
+        # 像长隆这种"单程远 + 本身要玩半天"的点，当天再排市区点就是硬凑：
+        # 往返两小时，后面每站只剩几十分钟，行程看着满、实际全是过场。
+        # 规则：命中远点时，当天只留它 + 附近（3 公里内）最多 2 个点。
+        far_anchor, far_km = _far_anchor(picks, day_origin)
+        if far_anchor is not None:
+            kept = [picks[0]] if picks and picks[0][0].name == far_anchor.name else []
+            anchor_pick = next((p for p in picks if p[0].name == far_anchor.name), None)
+            if anchor_pick is not None:
+                kept = [anchor_pick]
+            nearby = [
+                p
+                for p in picks
+                if p[0].name != far_anchor.name
+                and recommended_stay(p[0])[0] < 180
+                and distance_m(far_anchor, p[0]) <= 3000
+            ][:2]
+            dropped = len(picks) - len(kept) - len(nearby)
+            picks = kept + nearby
+            far_anchor_days += 1
+            if dropped > 0:
+                warnings.append(
+                    f"第 {day} 天主玩「{far_anchor.name}」（离出发点约 {far_km:.0f} 公里、"
+                    f"建议停留 {recommended_stay(far_anchor)[0] // 60} 小时），"
+                    f"当天其他 {dropped} 个点太远，已挪到别的天或舍弃；"
+                    "想去别的点可以拆成两天"
+                )
 
         if not picks:
             break   # 后面的天排不出东西了，就到此为止
@@ -1052,7 +1132,7 @@ def generate(prefs: Preferences) -> dict:
     )
     if stop_count == 0:
         raise RuntimeError("没排到任何可执行的地点，换个兴趣词或放宽通勤上限再试")
-    if stop_count < 3:
+    if stop_count < 3 and not far_anchor_days:
         warnings.append(
             f"这次只排到 {stop_count} 个地点：起点较远或时间太短。"
             "计划仍然保留，不会因为点少而加载失败；可以晚点出发、放宽通勤或减少必去点"
