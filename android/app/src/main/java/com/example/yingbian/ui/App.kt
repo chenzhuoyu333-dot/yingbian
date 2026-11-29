@@ -570,6 +570,20 @@ fun YingBianRoot() {
                                     if (node.stayBasis.isNotBlank()) stayNode = node
                                     else Toast.makeText(context, "这一站没有可调停留信息", Toast.LENGTH_SHORT).show()
                                 },
+                                onApplyRecommended = { node ->
+                                    val target = node.recommendedStayMin
+                                    if (target > 0) {
+                                        scope.launch {
+                                            controller.updateStay(node.id, target)
+                                            val err = controller.error
+                                            Toast.makeText(
+                                                context,
+                                                err ?: "已按建议排 ${formatHours(target)}",
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        }
+                                    }
+                                },
                                 onAddNode = {
                                     addNodeText = ""
                                     addNodeOpen = true

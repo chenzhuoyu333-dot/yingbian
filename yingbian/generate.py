@@ -33,6 +33,7 @@ from .poi import (
     choose_route,
     distance_m,
     find_by_name,
+    recommended_stay,
     route_plan,
     search_interests,
     search_keyword,
@@ -478,6 +479,8 @@ def _node_from_poi(
     window = poi.open_window()
     stay_minutes = max(1, leave - arrive)
     window_latest = format_time(window[1] - stay_minutes) if window else None
+    # 建议停留时长：与生成用的 stay_min 同源，界面上用来对比"实际排了多久"
+    recommended = recommended_stay(poi)
 
     detail = {
         "name": poi.name,
@@ -495,6 +498,10 @@ def _node_from_poi(
         # 并且允许用户按自己的节奏改（改完由服务端顺延同一天后面的点）。
         "stayMin": stay_minutes,
         "stayBasis": "经验值：按地点类型估算",
+        # 建议停留时长 + 理由：界面显示"建议 4.5 小时（主题公园）· 已排 90 分钟"，
+        # 并给一个"按推荐时长排"的按钮。估出来的东西必须让用户看得见。
+        "recommendedStayMin": recommended[0],
+        "recommendedStayText": recommended[1],
         # 数据来自哪里必须写清楚，缺什么也要说
         "missing": [
             label
@@ -530,6 +537,8 @@ def _node_from_poi(
             _score_poi(poi, transit, prefs, [])[1]
         ) or "按偏好排序入选",
         "stayBasis": "经验值：按地点类型估算",
+        "recommendedStayMin": recommended[0],
+        "recommendedStayText": recommended[1],
         "place": poi.name,
     }
 

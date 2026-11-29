@@ -123,6 +123,11 @@ class Node:
     selection_reason: str = ""
     # 停留时长的依据（经验值 / 用户调整）；空表示旧计划没有这个字段
     stay_basis: str = ""
+    # 按地点类型估的"建议停留时长"（分钟）与理由。
+    # 高德没有游玩时长字段，我们只能估；既然是估的就必须让用户看见，
+    # 并且能一键改成推荐值（例如"长隆建议 4.5 小时，现在只排了 90 分钟"）。
+    recommended_stay_min: int = 0
+    recommended_stay_text: str = ""
 
     @property
     def duration(self) -> int:
@@ -159,6 +164,8 @@ class Node:
             "reason": self.reason,
             "selectionReason": self.selection_reason,
             "stayBasis": self.stay_basis,
+            "recommendedStayMin": self.recommended_stay_min,
+            "recommendedStayText": self.recommended_stay_text,
         }
 
     @classmethod
@@ -190,6 +197,8 @@ class Node:
                 reason=raw.get("reason", ""),
                 selection_reason=raw.get("selectionReason", ""),
                 stay_basis=raw.get("stayBasis", ""),
+                recommended_stay_min=int(raw.get("recommendedStayMin") or 0),
+                recommended_stay_text=raw.get("recommendedStayText", "") or "",
             )
         except KeyError as exc:
             raise PlanError(f"节点缺少字段 {exc.args[0]}: {raw.get('id', '?')}") from exc

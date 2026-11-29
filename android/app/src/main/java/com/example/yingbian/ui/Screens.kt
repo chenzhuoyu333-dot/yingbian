@@ -114,6 +114,8 @@ fun PlanScreen(
     onRefreshWeather: () -> Unit = {},
     onEditLodging: (PlanNode) -> Unit = {},
     onAdjustStay: (PlanNode) -> Unit = {},
+    /** 采用"建议停留时长"（一步把这一站改到合理长度） */
+    onApplyRecommended: (PlanNode) -> Unit = {},
     onAddNode: () -> Unit = {},
     onRefine: () -> Unit = {},
     onDeleteNode: (PlanNode) -> Unit = {},
@@ -223,6 +225,7 @@ fun PlanScreen(
                         onHintFix = {
                             if (locateHint?.arrived == true) onArrive(node) else onOpenHintFix()
                         },
+                        onApplyRecommended = { onApplyRecommended(node) },
                     )
                     if (index < dayNodes.lastIndex) {
                         EdgeLine(edgeBetween(plan, node, dayNodes[index + 1]))

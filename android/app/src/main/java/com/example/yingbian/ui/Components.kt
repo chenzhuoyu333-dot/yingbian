@@ -59,6 +59,14 @@ val Ink = Color(0xFF1F2933)
 val Muted = Color(0xFF6B7280)
 val LineGrey = Color(0xFFD5DBDB)
 val SoftBlue = Color(0xFFEFF6FF)
+val AccentPurple = Color(0xFF6D4AA0)
+
+/** 把分钟写成"1.5 小时" / "90 分钟"，界面上一眼能读出轻重。 */
+fun formatHours(minutes: Int): String = when {
+    minutes < 60 -> "$minutes 分钟"
+    minutes % 60 == 0 -> "${minutes / 60} 小时"
+    else -> String.format(Locale.US, "%.1f 小时", minutes / 60.0)
+}
 
 fun stateColor(state: String): Color = when (state) {
     "at_risk" -> RiskAmber
@@ -120,6 +128,7 @@ fun NodeCard(
     onClick: () -> Unit = {},
     onArrive: () -> Unit = {},
     onHintFix: () -> Unit = {},
+    onApplyRecommended: () -> Unit = {},
 ) {
     // 已过的节点压暗：一眼看出"走到哪了"
     val dimmed = phase == "past"
@@ -241,6 +250,32 @@ fun NodeCard(
                     fontSize = 12.sp,
                     color = Muted,
                 )
+                // 建议停留时长：估出来的东西必须让用户看见，并且能一键采用。
+                // 只在"实际排的时间明显少于建议"时才提示，避免每张卡都刷一行。
+                val shortStay = !overnight && node.recommendedStayMin > 0 &&
+                    node.recommendedStayMin - node.durationMin >= 30
+                if (shortStay) {
+                    Spacer(Modifier.height(4.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "建议 ${formatHours(node.recommendedStayMin)}" +
+                                "（${node.recommendedStayText}）",
+                            modifier = Modifier.weight(1f),
+                            fontSize = 11.sp,
+                            color = ConflictOrange,
+                        )
+                        Text(
+                            text = "按建议排",
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(enabled = !busy) { onApplyRecommended() }
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = AccentPurple,
+                        )
+                    }
+                }
                 if (hint != null && !overnight) {
                     Spacer(Modifier.height(4.dp))
                     Text(

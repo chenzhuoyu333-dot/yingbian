@@ -37,6 +37,9 @@ data class PlanNode(
     val selectionReason: String = "",
     /** 停留时长怎么来的：经验值 / 用户调整 */
     val stayBasis: String = "",
+    /** 按地点类型估的建议停留（分钟）与理由；0 表示旧数据没有 */
+    val recommendedStayMin: Int = 0,
+    val recommendedStayText: String = "",
     val reason: String = "",
 ) {
     val durationMin: Int
@@ -451,6 +454,8 @@ object PlanJson {
                 overnight = item.optBoolean("overnight", false),
                 selectionReason = item.text("selectionReason"),
                 stayBasis = item.text("stayBasis"),
+                recommendedStayMin = item.optInt("recommendedStayMin", 0),
+                recommendedStayText = item.text("recommendedStayText"),
                 reason = item.text("reason"),
             )
         }

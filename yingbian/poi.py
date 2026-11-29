@@ -33,7 +33,7 @@ _CATEGORY_RULES: list[tuple[tuple[str, ...], str]] = [
     (("咖啡", "茶艺", "茶座", "甜品", "饮品"), "cafe"),
     (("餐饮", "中餐厅", "快餐厅", "外国餐厅", "火锅"), "food"),
     (("购物", "商业街", "步行街", "商场", "超市"), "shop"),
-    (("风景名胜", "公园", "广场", "寺庙", "教堂", "观景台", "游乐园"), "sight"),
+    (("风景名胜", "公园", "广场", "寺庙", "教堂", "观景台", "游乐园", "游乐场", "休闲场所"), "sight"),
     (("博物馆", "展览馆", "美术馆", "纪念馆", "图书馆", "科技馆", "文化宫"), "indoor_sight"),
 ]
 
@@ -49,6 +49,114 @@ _STAY_MIN = {
     "shop": 60,
     "other": 45,
 }
+
+# ── 停留时长细分（A）─────────────────────────────────────
+# 高德没有"建议游玩时长"这个字段，只能靠类型 + 名称估。
+# 但"风景名胜一律 90 分钟"会闹出"90 分钟逛长隆"这种笑话，
+# 所以按"这个地方实际需要多久"分档。每一项都写明理由，界面会如实展示。
+#
+# (匹配词, 分钟, 一句话理由)；顺序即优先级，先命中先用。
+_STAY_RULES: list[tuple[tuple[str, ...], int, str]] = [
+    (
+        ("度假区", "乐园", "欢乐谷", "迪士尼", "长隆", "海洋世界", "海洋馆", "水世界",
+         "影视城", "游乐园", "主题公园", "野生动物园"),
+        270,
+        "主题公园/度假区，正常玩要大半天",
+    ),
+    (
+        ("动物园", "植物园", "海底世界", "极地"),
+        165,
+        "园区较大，边走边看约 3 小时",
+    ),
+    (
+        ("博物馆", "美术馆", "展览馆", "纪念馆", "科技馆", "美术馆"),
+        120,
+        "博物馆类细看约 2 小时",
+    ),
+    (
+        ("古镇", "老街", "街区", "步行街", "坊", "古村", "水乡",
+         "沙面", "历史街区", "古街", "老城", "文化街", "骑楼"),
+        120,
+        "街区/古镇边走边逛约 2 小时",
+    ),
+    (
+        ("山", "登山", "风景区", "湿地", "岛"),
+        150,
+        "有坡要爬/地方大，留半天更从容",
+    ),
+    (
+        ("公园", "湖"),
+        75,
+        "公园类走一圈约 1 小时余",
+    ),
+    (
+        ("寺", "庙", "观景台", "塔", "祠", "教堂", "牌坊"),
+        50,
+        "点状景点，1 小时内够",
+    ),
+]
+
+
+_NOT_A_VISIT = re.compile(
+    r"停车场|售票|游客中心|服务中心|出入口|入口|出口|酒店|宾馆|写字楼|大厦|"
+    r"地铁|公交|车站|厕所|餐厅|咖啡|商店|便利店|药店|银行"
+)
+
+# 街区/古镇类：高德有时把"沙面"归成"其他"，但常识上要逛两小时
+_STREET_LIKE = re.compile(r"沙面|历史街区|古镇|老街|街区|步行街|古村|水乡|骑楼|文化街")
+
+
+def _stay_minutes(category: str, name: str, type_text: str) -> int:
+    """构造 Poi 时用的停留分钟数：与 recommended_stay 同一套规则。"""
+    if category in ("food", "cafe", "shop"):
+        return _STAY_MIN[category]
+    text = f"{name} {type_text}"
+    # 不是游玩点（酒店/停车场/售票处）先排除，否则"长隆酒店"会被算成 4.5 小时
+    if _NOT_A_VISIT.search(text):
+        return 45
+    # 街区/古镇类：高德常把"沙面"归成"其他"，但常识上要逛两小时
+    if _STREET_LIKE.search(name):
+        return 120
+    # 其余分档只对观光类生效
+    if category in ("sight", "indoor_sight"):
+        for words, minutes, _why in _STAY_RULES:
+            if any(word in text for word in words):
+                return minutes
+        if category == "indoor_sight":
+            return _STAY_MIN["indoor_sight"]
+        return _STAY_MIN["sight"]
+    return _STAY_MIN.get(category, 45)
+
+
+def recommended_stay(poi: "Poi") -> tuple[int, str]:
+    """这个点建议玩多久，以及理由。
+
+    只看名称和类型，不猜面积/门票。返回 (分钟, 理由文本)。
+    """
+    text = f"{poi.name} {poi.type_text}"
+    # 吃喝购物先按自己的档位算，别被"非游玩点"的排除词吃掉
+    if poi.category == "food":
+        return _STAY_MIN["food"], "吃一顿约 1 小时"
+    if poi.category == "cafe":
+        return _STAY_MIN["cafe"], "坐一坐约 40 分钟"
+    if poi.category == "shop":
+        return _STAY_MIN["shop"], "逛店约 1 小时"
+    if _NOT_A_VISIT.search(text):
+        return 45, "顺路经过，停一下即可"
+    if _STREET_LIKE.search(poi.name):
+        return 120, "街区/古镇边走边逛约 2 小时"
+    if poi.category in ("sight", "indoor_sight"):
+        for words, minutes, why in _STAY_RULES:
+            if any(word in text for word in words):
+                return minutes, why
+    if poi.category == "indoor_sight":
+        return _STAY_MIN["indoor_sight"], "室内展馆约 1 小时半"
+    return _STAY_MIN.get(poi.category, 45), "按类型估算"
+
+
+def stay_minutes_for(poi: "Poi") -> int:
+    """生成时用的停留分钟数（= 推荐时长）。"""
+    return recommended_stay(poi)[0]
 
 # 兴趣词 → 高德检索关键词（用户说"古镇"就搜"古镇"）
 # 默认只放观光类。以前这里带"咖啡"，导致用户什么也没说也会被排进三家咖啡店。
@@ -261,6 +369,8 @@ def _to_poi(raw: dict) -> Poi | None:
     if not name:
         return None
     category = _classify(type_text, name, raw.get("address") or "")
+    # 停留时长按"这个地方实际要多久"估，不再一律 90 分钟
+    stay_min = _stay_minutes(category, name, type_text)
 
     # biz_ext 只有 extensions=all 才返回；缺失就留空，绝不编造默认值
     biz = raw.get("biz_ext") or {}
@@ -283,7 +393,7 @@ def _to_poi(raw: dict) -> Poi | None:
         indoor=category in _INDOOR_CATEGORIES,
         lng=lng,
         lat=lat,
-        stay_min=_STAY_MIN.get(category, 60),
+        stay_min=stay_min,
         rating=_num(biz.get("rating")),
         cost=_num(biz.get("cost")),
         open_time=str(biz.get("open_time") or "").strip(),
@@ -360,11 +470,25 @@ def search_interests(
     return collected
 
 
+_GENERIC_NAME_WORDS = re.compile(
+    r"旅游|景区|风景区|度假区|度假|公园广场|城市广场|博物馆|展区|园区"
+)
+
+
+def _squash(text: str) -> str:
+    """去掉间隔号/空格/括号和通用词，只留能区分的核心字。"""
+    cleaned = re.sub(r"[·•・\s\-_（）()]", "", text or "")
+    return _GENERIC_NAME_WORDS.sub("", cleaned)
+
+
 def _pick_match(results: list[Poi], name: str) -> Poi | None:
     """从结果里挑出最贴合用户输入的那个。
 
     高德对「绿地海外滩」会把「绿地海外滩营销中心」排在小区的「绿地·海外滩」前面，
     所以先比"去掉间隔号/空格后完全同名"，再退一步比包含关系。
+
+    第三级比较忽略通用词：「长隆度假景区」要能对上「广州长隆旅游度假区」，
+    否则用户明明说得够清楚，系统还是说搜不到。
     """
     normalized = re.sub(r"[·•・\s\-_（）()]", "", name)
     for poi in results:
@@ -373,6 +497,12 @@ def _pick_match(results: list[Poi], name: str) -> Poi | None:
     for poi in results:
         if name in poi.name or poi.name in name:
             return poi
+    squashed = _squash(name)
+    if len(squashed) >= 2:
+        for poi in results:
+            candidate = _squash(poi.name)
+            if squashed in candidate or candidate in squashed:
+                return poi
     # 输入的是"华南理工大学大学城校区"，高德叫"华南理工大学(大学城校区)"：
     # 互相不包含时，用字词覆盖率兜底（核心词都在就算命中）
     core = normalized[:6]
