@@ -21,6 +21,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -443,12 +447,39 @@ fun YingBianRoot() {
             if (controller.loading && controller.plan != null) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
+            // 业务/输入类错误只提醒，不清屏、不丢用户输入。
+            // 只有"还没有任何行程 + 连不上后端"才整屏给错误页。
+            val banner = controller.error
+            if (banner != null && controller.plan != null) {
+                Surface(color = Color(0xFFFFF4E5), modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = banner,
+                            modifier = Modifier.weight(1f),
+                            fontSize = 12.sp,
+                            color = Color(0xFF8A4B00),
+                        )
+                        Text(
+                            text = "知道了",
+                            modifier = Modifier
+                                .clickable { controller.clearError() }
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = AccentPurple,
+                        )
+                    }
+                }
+            }
             Box(modifier = Modifier.weight(1f)) {
                 when {
                     // 注意："今天没行程"必须在 AppScreen.Plan 分支里判断。
                     // 放在这里会拦掉所有 tab —— 现场表现就是"点哪个都没反应"。
                     controller.empty -> EmptyScreen(onLoad = { scope.launch { controller.load() } })
-                    controller.error != null -> ErrorScreen(
+                    controller.plan == null && controller.error != null -> ErrorScreen(
                         message = controller.error ?: "",
                         onRetry = { scope.launch { controller.load() } },
                         onCache = { controller.useCache() },
@@ -514,8 +545,14 @@ fun YingBianRoot() {
                     )
 
                     else -> {
-                        val plan = controller.plan!!
-                        when (controller.screen) {
+                        val plan = controller.plan
+                        if (plan == null) {
+                            // 理论上走不到；真走到了也不要崩，给一个能继续用的界面
+                            NoActivePlanScreen(
+                                onCreate = { scope.launch { openNewPlanPage() } },
+                                onOpenHome = { controller.openScreen(AppScreen.Home) },
+                            )
+                        } else when (controller.screen) {
                             // 首页在上面的分支已经处理掉了；这里兜底防止万一
                             AppScreen.Home -> LoadingScreen()
 

@@ -7,6 +7,7 @@ Run:
 from __future__ import annotations
 
 import json
+import re
 import os
 import socket
 import traceback
@@ -14,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from fastapi import Body, FastAPI, Query
+from fastapi import Body, FastAPI, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
 
@@ -287,6 +288,19 @@ def post_interpret(body: dict = Body(...)):
     )
 
 
+@app.exception_handler(Exception)
+def _global_error_handler(request: Request, exc: Exception):
+    """兜底：任何没被处理的异常都不许变成 500 的 HTML。
+
+    界面上要看到的是"为什么不行"，不是"服务器内部错误"。
+    """
+    detail = str(exc).strip() or type(exc).__name__
+    return JSONResponse(
+        status_code=200,
+        content={"ok": False, "error": {"code": "SERVER_ERROR", "message": detail}},
+    )
+
+
 @app.post("/api/generate")
 def post_generate(body: dict = Body(...)):
     """
@@ -318,12 +332,23 @@ def post_generate(body: dict = Body(...)):
                 body[field] = value
         interpretation = {"text": text, "source": source}
 
+    # 输入边界：先说清楚哪里不对，不要让它变成"生成失败"
+    city_text = str(body.get("city") or "").strip()
+    if not city_text:
+        return _error("INVALID_INPUT", "先选一个目的地城市")
+    trip_date_raw = str(body.get("startDate") or body.get("date") or "").strip()
+    if trip_date_raw:
+        try:
+            datetime.strptime(trip_date_raw, "%Y-%m-%d")
+        except ValueError:
+            return _error("INVALID_INPUT", f"日期格式应为 2026-11-19 这样，收到「{trip_date_raw}」")
+    for field, label in (("startTime", "出门时间"), ("endTime", "收工时间")):
+        value = str(body.get(field) or "").strip()
+        if value and not re.fullmatch(r"\d{1,2}:\d{2}", value):
+            return _error("INVALID_INPUT", f"{label}格式应为 09:30 这样，收到「{value}」")
+
     try:
-        trip_date = str(
-            body.get("startDate")
-            or body.get("date")
-            or datetime.now().strftime("%Y-%m-%d")
-        )
+        trip_date = trip_date_raw or datetime.now().strftime("%Y-%m-%d")
         trip_days = int(body.get("days") or 1)
         end_text = str(body.get("endDate") or "").strip()
         if end_text:
@@ -331,6 +356,9 @@ def post_generate(body: dict = Body(...)):
                 start_dt = datetime.strptime(trip_date, "%Y-%m-%d")
                 end_dt = datetime.strptime(end_text, "%Y-%m-%d")
                 trip_days = max(1, (end_dt - start_dt).days + 1)
+                if trip_days > 14:
+                    trip_days = 14
+                    body["_daysCapped"] = True
             except ValueError:
                 pass
         prefs = Preferences(
@@ -375,6 +403,16 @@ def post_generate(body: dict = Body(...)):
 
     PLANS[parsed.plan_id] = parsed.clone()
     VERSIONS[parsed.plan_id] = [parsed.clone()]
+
+    # 天数超上限被截断：明确说出来，别让用户以为排了 30 天
+    if body.get("_daysCapped"):
+        generation = raw_plan.setdefault("generation", {})
+        generation.setdefault("warnings", []).append(
+            "一次最多排 14 天，已按 14 天生成；更长的行程建议分两次排"
+        )
+        warnings = generation.get("warnings") or []
+        if parsed.generation is not None:
+            parsed.generation["warnings"] = list(warnings)
 
     return _ok(
         {

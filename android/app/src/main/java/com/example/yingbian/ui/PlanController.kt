@@ -84,6 +84,11 @@ class PlanController(
         private set
     var error by mutableStateOf<String?>(null)
         private set
+
+    /** 关掉顶部提示条：输入错误只是提醒，不该留在界面上 */
+    fun clearError() {
+        error = null
+    }
     var empty by mutableStateOf(false)
     /** 今天没有行程（首页空态用，不和"加载失败"混在一起） */
     var todayEmpty by mutableStateOf(false)

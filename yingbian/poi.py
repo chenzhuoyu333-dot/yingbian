@@ -432,7 +432,15 @@ def search_keyword(
     query = urllib.parse.urlencode(params)
     payload = _get_with_retry(f"https://restapi.amap.com/v3/place/text?{query}")
     if str(payload.get("status")) != "1":
-        raise RuntimeError(f"高德检索失败：{payload.get('info')}（{payload.get('infocode')}）")
+        info = str(payload.get("info") or "")
+        code = str(payload.get("infocode") or "")
+        # 额度类错误要给用户看得懂的话，而不是 RAW 错误码
+        if "OVER_LIMIT" in info or "DAILY" in info or code in ("10003", "10044", "10045"):
+            raise RuntimeError(
+                "地图检索额度今天用完了（免费 Key 每日有上限），"
+                "明天再试，或换成另一个高德 Key 后重启后端"
+            )
+        raise RuntimeError(f"高德检索失败：{info}（{code}）")
 
     pois: list[Poi] = []
     for raw in payload.get("pois") or []:
