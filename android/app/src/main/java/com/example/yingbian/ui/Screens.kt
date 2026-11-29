@@ -196,16 +196,7 @@ fun PlanScreen(
                 item(key = "day-header-$date") {
                     DayHeader(date, dayIndex + 1, dayNodes.size)
                 }
-                // 只在"今天"那天画游标，插在第一个还没开始的节点之前
-                val cursorBeforeId = if (date == todayIso()) {
-                    dayNodes.firstOrNull { parseMinutes(it.start) > nowMinutes }?.id
-                } else {
-                    null
-                }
                 itemsIndexed(dayNodes, key = { _, node -> node.id }) { index, node ->
-                    if (node.id == cursorBeforeId) {
-                        NowCursor(nowMinutes)
-                    }
                     NodeCard(
                         node = node,
                         state = impact?.stateOf(node.id) ?: "ok",

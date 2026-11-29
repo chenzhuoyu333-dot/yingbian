@@ -544,33 +544,3 @@ fun transportLabel(mode: String): String = when (mode) {
     "estimate" -> "约"
     else -> "通行"
 }
-
-/**
- * "现在"游标：一条红线 + 当前时间。
- *
- * 它让时间轴随时间往下走 —— 用户不用看表就知道自己走到哪了，
- * 这也是"计划是活的"最直接的证据。
- */
-@Composable
-fun NowCursor(nowMinutes: Int) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = "%02d:%02d".format(nowMinutes / 60, nowMinutes % 60),
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            color = Color(0xFFE5484D),
-            modifier = Modifier.width(56.dp),
-        )
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .height(2.dp)
-                .background(Color(0xFFE5484D), RoundedCornerShape(1.dp)),
-        )
-        Spacer(Modifier.width(6.dp))
-        Text("现在", fontSize = 10.sp, color = Color(0xFFE5484D))
-    }
-}
