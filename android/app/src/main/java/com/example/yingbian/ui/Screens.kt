@@ -2095,6 +2095,10 @@ fun ProfileScreen(
     onRename: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenDebug: () -> Unit,
+    // 历史行程：数据来自 /api/plans，内置示例（builtin）不混进"我的历史"
+    plans: List<PlanSummary> = emptyList(),
+    onOpenPlan: (String) -> Unit = {},
+    onOpenHistory: () -> Unit = {},
 ) {
     var name by remember { mutableStateOf(memberName) }
     Column(
@@ -2156,6 +2160,61 @@ fun ProfileScreen(
                 Spacer(Modifier.height(3.dp))
                 Text("点这里改服务器地址或重新自动寻找", fontSize = 10.sp, color = Muted)
             }
+        }
+
+        Spacer(Modifier.height(24.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("历史行程", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+            Spacer(Modifier.weight(1f))
+            val historyCount = plans.count { !it.builtin }
+            Text(
+                text = if (historyCount > 0) "全部 $historyCount 条 ›" else "",
+                modifier = Modifier
+                    .clickable { onOpenHistory() }
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                fontSize = 11.sp,
+                color = AccentPurple,
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        val history = plans.filter { !it.builtin }.take(3)
+        if (history.isEmpty()) {
+            // 没行程时不要空着：直接给一条能走的路
+            Text(
+                text = "还没有排过的行程。点右上角＋，说一句你想怎么玩。",
+                fontSize = 12.sp,
+                color = Muted,
+            )
+        } else {
+            history.forEach { item ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                    color = Color.White,
+                    shape = RoundedCornerShape(12.dp),
+                    onClick = { onOpenPlan(item.planId) },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(item.title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+                            Text(
+                                text = item.date + " · " + item.nodeCount + " 个地点",
+                                fontSize = 11.sp,
+                                color = Muted,
+                                modifier = Modifier.padding(top = 2.dp),
+                            )
+                        }
+                        Text("›", fontSize = 16.sp, color = Muted)
+                    }
+                }
+            }
+            Text(
+                text = "点一条即可回到那份行程（当前行程会被替换，随时能切回来）",
+                fontSize = 10.sp,
+                color = Muted,
+            )
         }
 
         Spacer(Modifier.height(24.dp))

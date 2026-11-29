@@ -478,6 +478,12 @@ fun YingBianRoot() {
                         },
                         onOpenSettings = { settingsOpen = true },
                         onOpenDebug = { debugOpen = true },
+                        plans = controller.homePlans,
+                        onOpenPlan = { id -> scope.launch { controller.openPlan(id) } },
+                        onOpenHistory = {
+                            scope.launch { controller.loadHome() }
+                            controller.openScreen(AppScreen.Home)
+                        },
                     )
 
                     // 新建页不依赖“当前已有行程”：历史清空后也必须能进入。
@@ -637,6 +643,12 @@ fun YingBianRoot() {
                                 },
                                 onOpenSettings = { settingsOpen = true },
                                 onOpenDebug = { debugOpen = true },
+                                plans = controller.homePlans,
+                                onOpenPlan = { id -> scope.launch { controller.openPlan(id) } },
+                                onOpenHistory = {
+                                    scope.launch { controller.loadHome() }
+                                    controller.openScreen(AppScreen.Home)
+                                },
                             )
                         }
                     }
