@@ -66,6 +66,7 @@ import com.example.yingbian.data.Impact
 import com.example.yingbian.data.LocateResult
 import com.example.yingbian.data.MemberInfo
 import com.example.yingbian.data.Plan
+import com.example.yingbian.data.formatMinutes
 import com.example.yingbian.data.parseMinutes
 import com.example.yingbian.data.PlanEdge
 import com.example.yingbian.data.PlanNode
@@ -1940,33 +1941,98 @@ fun StayDialog(
     onDelete: () -> Unit = {},
 ) {
     var minutes by remember { mutableStateOf(node.durationMin.toString()) }
+    val current = minutes.toIntOrNull() ?: 0
+    // 后端允许 15–480 分钟（8 小时）；界面把范围说清楚，而不是让用户猜
+    val tooSmall = current in 1..14
+    val tooLarge = current > 480
+    val valid = current in 15..480
+    val newEnd = if (valid) {
+        formatMinutes(parseMinutes(node.start) + current)
+    } else {
+        null
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("调整「${node.displayTitle}」停留") },
         text = {
             Column {
-                Text("当前 ${node.durationMin} 分钟。改完同一天后面的站点会一起顺延。", fontSize = 12.sp, color = Muted)
-                Spacer(Modifier.height(8.dp))
-                Row {
-                    listOf(30, 45, 60, 90, 120).forEach { preset ->
-                        TextButton(onClick = { minutes = preset.toString() }) {
-                            Text("$preset", fontSize = 12.sp)
+                Text(
+                    "当前 ${node.durationMin} 分钟。改完同一天后面的站点会一起顺延。",
+                    fontSize = 12.sp,
+                    color = Muted,
+                )
+                Spacer(Modifier.height(10.dp))
+
+                // 快捷值：常用档 + 按类型算出的建议值（主题公园会是 270 这类）
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(30, 60, 90, 120).forEach { preset ->
+                        TextButton(
+                            onClick = { minutes = preset.toString() },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        ) { Text("$preset", fontSize = 12.sp) }
+                    }
+                    if (node.recommendedStayMin in 15..480) {
+                        TextButton(
+                            onClick = { minutes = node.recommendedStayMin.toString() },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                "建议 ${node.recommendedStayMin}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = AccentPurple,
+                            )
                         }
                     }
                 }
-                OutlinedTextField(
-                    value = minutes,
-                    onValueChange = { minutes = it.filter(Char::isDigit).take(3) },
-                    label = { Text("分钟", fontSize = 11.sp) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(180, 240, 270, 480).forEach { preset ->
+                        TextButton(
+                            onClick = { minutes = preset.toString() },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        ) { Text("$preset", fontSize = 12.sp) }
+                    }
+                }
+
+                Spacer(Modifier.height(6.dp))
+                // 任意分钟：输入框 + 加减 15 分钟，想填多少填多少（15–480）
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(
+                        onClick = { minutes = ((current - 15).coerceAtLeast(15)).toString() },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                    ) { Text("−15", fontSize = 12.sp) }
+                    Spacer(Modifier.width(6.dp))
+                    OutlinedTextField(
+                        value = minutes,
+                        onValueChange = { minutes = it.filter(Char::isDigit).take(3) },
+                        label = { Text("分钟", fontSize = 11.sp) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    OutlinedButton(
+                        onClick = { minutes = ((current + 15).coerceAtMost(480)).toString() },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                    ) { Text("+15", fontSize = 12.sp) }
+                }
+
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = when {
+                        tooSmall -> "至少 15 分钟"
+                        tooLarge -> "最多 480 分钟（8 小时）"
+                        newEnd != null -> "改完这一站 ${node.start}–$newEnd（结束时间顺延）"
+                        else -> "可填 15–480 分钟，也可以直接用上面的快捷值"
+                    },
+                    fontSize = 11.sp,
+                    color = if (tooSmall || tooLarge) ConflictOrange else Muted,
                 )
             }
         },
         confirmButton = {
             TextButton(
-                onClick = { minutes.toIntOrNull()?.let(onSave) },
-                enabled = !busy && (minutes.toIntOrNull() ?: 0) >= 15,
+                onClick = { if (valid) onSave(current) },
+                enabled = !busy && valid,
             ) { Text(if (busy) "保存中…" else "保存") }
         },
         dismissButton = {
