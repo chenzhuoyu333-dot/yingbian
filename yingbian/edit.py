@@ -151,7 +151,19 @@ def add_node(
     if nxt is not None:
         _shift_after(working, date, nxt.start, delta)
 
-    working.nodes.append(new_node)
+    # 节点必须插到当天的正确位置：只 append 会让界面把它显示在行程最后，
+    # 即使时间已经算对了，用户看到的顺序仍然是错的。
+    if nxt is not None:
+        insert_at = next(
+            (i for i, node in enumerate(working.nodes) if node.id == nxt.id),
+            len(working.nodes),
+        )
+    else:
+        insert_at = next(
+            (i for i, node in enumerate(working.nodes) if node.id == anchor.id),
+            len(working.nodes) - 1,
+        ) + 1
+    working.nodes.insert(insert_at, new_node)
 
     # 连边：删旧边，接两条新边
     if nxt is not None:

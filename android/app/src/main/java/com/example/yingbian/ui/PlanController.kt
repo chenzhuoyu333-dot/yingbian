@@ -860,10 +860,15 @@ class PlanController(
         }
     }
 
-    /** 从标题里猜城市（"2026-11-25 杭州 3 日行程" → 杭州），猜不到给空 */
+    /** 从标题里猜城市（"2026-11-25 杭州一日游" → 杭州），猜不到给空 */
     private fun cityOf(plan: Plan): String {
-        val parts = plan.title.replace("（据偏好生成）", "").trim().split(" ")
-        return parts.firstOrNull { it.endsWith("市") || it.length in 2..3 && it !in listOf("日行程") }
+        val cleaned = plan.title
+            .replace(Regex("""\d{4}-\d{1,2}-\d{1,2}"""), " ")
+            .replace(Regex("""（[^）]*）|\([^)]*\)"""), " ")
+            .replace(Regex("""[0-9一二三四五六七八九十两]+\s*[日天](?:行程|游)?"""), " ")
+            .trim()
+        val parts = cleaned.split(Regex("""\s+"""))
+        return parts.firstOrNull { it.endsWith("市") || it.length in 2..3 }
             ?.removeSuffix("市")
             ?: ""
     }
@@ -1154,7 +1159,7 @@ class PlanController(
                 NotificationRow(
                     id = "undo_" + (plan?.version ?: 1) + "_" + System.currentTimeMillis(),
                     title = "已撤销刚才的调整",
-                    text = "行程已回到 v${plan?.version ?: 1}；之前的提醒保留在下方。",
+                    text = "行程已回到 v${plan?.version ?: 1}",
                     level = "知会",
                     person = "管家",
                     kind = "undo",

@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.clickable
@@ -73,6 +75,7 @@ import com.example.yingbian.data.ApiSettings
 import com.example.yingbian.data.LocationHelper
 import com.example.yingbian.data.PlanNode
 import com.example.yingbian.data.PatrolAlert
+import com.example.yingbian.data.displayTitle
 import com.example.yingbian.data.ServerDiscovery
 import com.example.yingbian.data.TrackBus
 import com.example.yingbian.data.TripTrackingService
@@ -125,6 +128,10 @@ fun YingBianRoot() {
     var refineOpen by remember { mutableStateOf(false) }
     var refineText by remember { mutableStateOf("") }
     var addNodeText by remember { mutableStateOf("") }
+    var addAfterNodeId by remember { mutableStateOf<String?>(null) }
+    var addAfterMenuOpen by remember { mutableStateOf(false) }
+    var addNodeError by remember { mutableStateOf<String?>(null) }
+    var addNodeBusy by remember { mutableStateOf(false) }
     var findHint by remember { mutableStateOf("") }
 
     /** 把一条管家提醒映射成既有的变化处理流程 */
@@ -645,6 +652,8 @@ fun YingBianRoot() {
                                 },
                                 onAddNode = {
                                     addNodeText = ""
+                                    addAfterNodeId = null
+                                    addNodeError = null
                                     addNodeOpen = true
                                 },
                                 onDeleteNode = { node ->
@@ -930,43 +939,92 @@ fun YingBianRoot() {
     }
 
     if (addNodeOpen) {
+        val addNodes = controller.plan?.nodes.orEmpty()
+            .filter { !it.overnight }
+        val addAnchor = addNodes.firstOrNull { it.id == addAfterNodeId }
         AlertDialog(
-            onDismissRequest = { addNodeOpen = false },
+            onDismissRequest = { if (!addNodeBusy) addNodeOpen = false },
             title = { Text("加一站") },
             text = {
                 Column {
-                    Text("写个地名，我按真实通勤插进去，后面的点会顺延。", fontSize = 12.sp, color = Muted)
+                    Text("写个地名，选好插在哪一站后面；后面的行程会顺延。", fontSize = 12.sp, color = Muted)
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = addNodeText,
-                        onValueChange = { addNodeText = it },
+                        onValueChange = {
+                            addNodeText = it
+                            addNodeError = null
+                        },
                         placeholder = { Text("比如「西湖音乐喷泉」", fontSize = 12.sp) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    Spacer(Modifier.height(8.dp))
+                    Box {
+                        TextButton(onClick = { addAfterMenuOpen = true }, enabled = !addNodeBusy) {
+                            Text(
+                                "插在：" + (addAnchor?.let { nodeLabel(it) } ?: "行程最后"),
+                                fontSize = 12.sp,
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = addAfterMenuOpen,
+                            onDismissRequest = { addAfterMenuOpen = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("行程最后") },
+                                onClick = {
+                                    addAfterNodeId = null
+                                    addAfterMenuOpen = false
+                                },
+                            )
+                            addNodes.forEach { node ->
+                                DropdownMenuItem(
+                                    text = { Text(nodeLabel(node)) },
+                                    onClick = {
+                                        addAfterNodeId = node.id
+                                        addAfterMenuOpen = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    addNodeError?.let { message ->
+                        Spacer(Modifier.height(4.dp))
+                        Text(message, fontSize = 12.sp, color = Color(0xFFE5484D))
+                    }
                 }
             },
             confirmButton = {
                 TextButton(
+                    enabled = !addNodeBusy && addNodeText.isNotBlank(),
                     onClick = {
                         val title = addNodeText.trim()
-                        if (title.isNotBlank()) {
-                            addNodeOpen = false
+                        if (title.isNotBlank() && !addNodeBusy) {
                             scope.launch {
-                                controller.addNodeHere(title)
+                                addNodeBusy = true
+                                addNodeError = null
+                                controller.addNodeHere(title, afterNodeId = addAfterNodeId)
                                 val err = controller.error
                                 if (err != null) {
-                                    Toast.makeText(context, err, Toast.LENGTH_LONG).show()
+                                    addNodeError = friendlyAddNodeError(title, err)
+                                    controller.clearError()
                                 } else {
+                                    addNodeOpen = false
+                                    addNodeText = ""
+                                    addAfterNodeId = null
                                     Toast.makeText(context, "已加上「" + title + "」", Toast.LENGTH_SHORT).show()
                                 }
                                 controller.clearGenerateNote()
+                                addNodeBusy = false
                             }
                         }
                     },
-                ) { Text("加上") }
+                ) { Text(if (addNodeBusy) "正在找…" else "加上") }
             },
-            dismissButton = { TextButton(onClick = { addNodeOpen = false }) { Text("取消") } },
+            dismissButton = {
+                TextButton(onClick = { if (!addNodeBusy) addNodeOpen = false }) { Text("取消") }
+            },
         )
     }
 
@@ -1029,6 +1087,17 @@ private fun screenIcon(screen: AppScreen): ImageVector = when (screen) {
     AppScreen.Notify -> Icons.Default.Notifications
     AppScreen.Todo -> Icons.Default.CheckCircle
     AppScreen.Profile -> Icons.Default.Person
+}
+
+private fun friendlyAddNodeError(title: String, message: String): String {
+    val notFound = listOf("没搜到", "未找到", "找不到", "无结果", "没有找到", "NOT_FOUND")
+        .any { message.contains(it, ignoreCase = true) }
+    return if (notFound) "没找到「$title」，换个更具体的地名再试，比如加上景点全名或城市。" else message
+}
+
+private fun nodeLabel(node: PlanNode): String {
+    val day = if (node.date.length >= 10) node.date.substring(5).replace('-', '/') + " " else ""
+    return "$day${node.start} ${node.displayTitle}"
 }
 
 private fun call(context: Context, item: TodoRow) {

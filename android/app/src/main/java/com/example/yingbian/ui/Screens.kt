@@ -194,7 +194,13 @@ fun PlanScreen(
             GenerateNotice(plan, visibleWarnings)
         }
         impact?.let { ImpactSummary(it, eventTitle, onImpact) }
-        val dayGroups = plan.nodes.groupBy { it.date.ifBlank { plan.date } }.toList()
+        // 按日期分组后，再按开始时间排一遍：旧版本把加站节点追加到了列表末尾，
+        // 即使时间算对，界面也会把新站显示在最后。这里按真实时间展示，旧数据也能纠正。
+        val dayGroups = plan.nodes
+            .groupBy { it.date.ifBlank { plan.date } }
+            .toList()
+            .sortedBy { it.first }
+            .map { (date, nodes) -> date to nodes.sortedBy { it.start } }
         val todayIso = todayIsoDate()
         val defaultDateKey = dayGroups.firstOrNull { it.first == todayIso }?.first
             ?: dayGroups.firstOrNull()?.first.orEmpty()
@@ -1522,7 +1528,7 @@ fun NotifyScreen(
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         Text(
-            text = "共 ${notifications.size} 条。点「知道了」只是收起，记录仍留在这里；撤销行程也不会删掉这些记录。",
+            text = "共 ${notifications.size} 条",
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             fontSize = 12.sp,
             color = Muted,
@@ -1563,18 +1569,6 @@ private fun ReminderRow(
             }
             Spacer(Modifier.height(6.dp))
             Text(row.text, fontSize = 12.sp, color = Ink)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = when (row.kind) {
-                    "auto" -> "已自动通知 App 内成员，不需要你再操作"
-                    "assist" -> "需要你联系：${row.person}"
-                    "patrol" -> "已收起；需要时可回到这里查看"
-                    "undo" -> "撤销记录；原提醒保留在下方"
-                    else -> "只读知会，无需操作"
-                },
-                fontSize = 10.sp,
-                color = Muted,
-            )
             if (row.kind == "assist") {
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
