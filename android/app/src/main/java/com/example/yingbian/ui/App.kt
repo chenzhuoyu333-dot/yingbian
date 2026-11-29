@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.clickable
@@ -409,6 +411,17 @@ fun YingBianRoot() {
                     }
                 },
                 actions = {
+                    IconButton(onClick = { controller.openScreen(AppScreen.Notify) }) {
+                        BadgedBox(
+                            badge = {
+                                if (controller.notifications.isNotEmpty()) {
+                                    Badge { Text(controller.notifications.size.toString(), fontSize = 9.sp) }
+                                }
+                            },
+                        ) {
+                            Icon(Icons.Default.Notifications, contentDescription = "提醒")
+                        }
+                    }
                     // 只有一个入口：加号 → 输入一句话生成行程
                     IconButton(onClick = { scope.launch { openNewPlanPage() } }) {
                         Icon(Icons.Default.Add, contentDescription = "新建行程")
@@ -605,7 +618,10 @@ fun YingBianRoot() {
                                 patrol = controller.patrolResult,
                                 patrolDismissed = controller.patrolDismissed,
                                 onOpenPatrol = { patrolOpen = true },
-                                onDismissPatrol = { controller.dismissPatrol() },
+                                onDismissPatrol = {
+                                    controller.dismissPatrol()
+                                    Toast.makeText(context, "已收进右上角提醒", Toast.LENGTH_SHORT).show()
+                                },
                                 memberCount = controller.members.size,
                                 voteOpen = controller.vote?.isOpen == true,
                                 onEditLodging = { node -> lodgingNodeId = node.id },
@@ -712,10 +728,13 @@ fun YingBianRoot() {
         WeatherChangeDialog(
             alert = alert,
             onFix = {
-                controller.dismissAutoWeather()
+                controller.dismissAutoWeather(remember = false)
                 handlePatrolAlert(alert)
             },
-            onDismiss = { controller.dismissAutoWeather() },
+            onDismiss = {
+                controller.dismissAutoWeather()
+                Toast.makeText(context, "已收进右上角提醒", Toast.LENGTH_SHORT).show()
+            },
         )
     }
     if (controller.schemeSheetOpen && currentPlan != null) {

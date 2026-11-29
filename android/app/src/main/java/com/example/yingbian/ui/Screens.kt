@@ -2,6 +2,7 @@ package com.example.yingbian.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
@@ -131,6 +133,8 @@ fun PlanScreen(
     }
     var weatherOpen by remember { mutableStateOf(false) }
     var locatePanelOpen by remember { mutableStateOf(false) }
+    var selectedDayKey by remember(plan.planId) { mutableStateOf("") }
+    val listState = rememberLazyListState()
 
     Column(modifier = Modifier.fillMaxSize()) {
         PlanHeader(
@@ -190,46 +194,62 @@ fun PlanScreen(
         }
         impact?.let { ImpactSummary(it, eventTitle, onImpact) }
         val dayGroups = plan.nodes.groupBy { it.date.ifBlank { plan.date } }.toList()
+        val todayIso = todayIsoDate()
+        val defaultDateKey = dayGroups.firstOrNull { it.first == todayIso }?.first
+            ?: dayGroups.firstOrNull()?.first.orEmpty()
+        val activeDateKey = selectedDayKey
+            .takeIf { key -> dayGroups.any { it.first == key } }
+            ?: defaultDateKey
+        val activeDayIndex = dayGroups.indexOfFirst { it.first == activeDateKey }.coerceAtLeast(0)
+        val activeNodes = dayGroups.getOrNull(activeDayIndex)?.second.orEmpty()
+        LaunchedEffect(activeDateKey) {
+            if (activeDateKey.isNotBlank()) listState.scrollToItem(0)
+        }
+        if (dayGroups.size > 1) {
+            DayTabs(
+                days = dayGroups,
+                activeDate = activeDateKey,
+                todayIso = todayIso,
+                onSelect = { selectedDayKey = it },
+            )
+        }
         LazyColumn(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            state = listState,
         ) {
-            dayGroups.forEachIndexed { dayIndex, (date, dayNodes) ->
-                item(key = "day-header-$date") {
-                    DayHeader(date, dayIndex + 1, dayNodes.size)
+            if (activeDateKey.isNotBlank()) {
+                item(key = "day-header-$activeDateKey") {
+                    DayHeader(activeDateKey, activeDayIndex + 1, activeNodes.size)
                 }
-                itemsIndexed(dayNodes, key = { _, node -> node.id }) { index, node ->
-                    NodeCard(
-                        node = node,
-                        state = impact?.stateOf(node.id) ?: "ok",
-                        shift = impact?.shiftOf(node.id) ?: 0,
-                        arrived = arrivedNodeIds.contains(node.id),
-                        hint = when {
-                            locateHint == null -> null
-                            locateHint.arrived && locateHint.atNodeId == node.id &&
-                                !arrivedNodeIds.contains(node.id) -> "定位显示你已到 · 点一下勾选确认"
-                            locateHint.isBehind && locateHint.shouldNodeId == node.id ->
-                                "落后 ${locateHint.driftMinutes} 分钟 · 点这里看怎么改"
-                            else -> null
-                        },
-                        busy = arrivalBusyNodeId == node.id,
-                        phase = when {
-                            parseMinutes(node.end) <= nowMinutes -> "past"
-                            parseMinutes(node.start) <= nowMinutes -> "now"
-                            else -> "future"
-                        },
-                        onClick = {
-                            if (node.overnight) onEditLodging(node) else onAdjustStay(node)
-                        },
-                        onArrive = { onArrive(node) },
-                        onHintFix = {
-                            if (locateHint?.arrived == true) onArrive(node) else onOpenHintFix()
-                        },
-                        onApplyRecommended = { onApplyRecommended(node) },
-                    )
-                    if (index < dayNodes.lastIndex) {
-                        EdgeLine(edgeBetween(plan, node, dayNodes[index + 1]))
-                    }
+            }
+            itemsIndexed(activeNodes, key = { _, node -> node.id }) { index, node ->
+                NodeCard(
+                    node = node,
+                    state = impact?.stateOf(node.id) ?: "ok",
+                    shift = impact?.shiftOf(node.id) ?: 0,
+                    arrived = arrivedNodeIds.contains(node.id),
+                    hint = when {
+                        locateHint == null -> null
+                        locateHint.arrived && locateHint.atNodeId == node.id &&
+                            !arrivedNodeIds.contains(node.id) -> "定位显示你已到 · 点一下勾选确认"
+                        locateHint.isBehind && locateHint.shouldNodeId == node.id ->
+                            "落后 ${locateHint.driftMinutes} 分钟 · 点这里看怎么改"
+                        else -> null
+                    },
+                    busy = arrivalBusyNodeId == node.id,
+                    phase = nodePhase(node, plan.date, nowMinutes, todayIso),
+                    onClick = {
+                        if (node.overnight) onEditLodging(node) else onAdjustStay(node)
+                    },
+                    onArrive = { onArrive(node) },
+                    onHintFix = {
+                        if (locateHint?.arrived == true) onArrive(node) else onOpenHintFix()
+                    },
+                    onApplyRecommended = { onApplyRecommended(node) },
+                )
+                if (index < activeNodes.lastIndex) {
+                    EdgeLine(edgeBetween(plan, node, activeNodes[index + 1]))
                 }
             }
             item {
@@ -263,6 +283,49 @@ fun PlanScreen(
 private fun edgeBetween(plan: Plan, from: PlanNode, to: PlanNode): PlanEdge? =
     plan.edges.firstOrNull { it.from == from.id && it.to == to.id }
 
+/** 多日行程按天分页；默认停在今天，今天不在行程内则停在第一天。 */
+@Composable
+private fun DayTabs(
+    days: List<Pair<String, List<PlanNode>>>,
+    activeDate: String,
+    todayIso: String,
+    onSelect: (String) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        days.forEachIndexed { index, (date, _) ->
+            val selected = date == activeDate
+            val label = buildString {
+                append("第 ${index + 1} 天")
+                if (date.isNotBlank()) {
+                    append(" · ")
+                    append(formatShortIsoDate(date))
+                }
+                if (date == todayIso) append(" 今天")
+            }
+            Surface(
+                modifier = Modifier.clickable { onSelect(date) },
+                color = if (selected) Ink else Color(0xFFF3F4F6),
+                contentColor = if (selected) Color.White else Ink,
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Text(
+                    text = label,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    color = if (selected) Color.White else Ink,
+                    fontSize = 12.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun DayHeader(date: String, dayIndex: Int, stopCount: Int) {
     Row(
@@ -291,6 +354,40 @@ private fun formatIsoDate(value: String): String {
         val raw = parser.parse(value) ?: return@runCatching value
         SimpleDateFormat("M 月 d 日 EEEE", Locale.CHINA).format(raw)
     }.getOrDefault(value)
+}
+
+private fun formatShortIsoDate(value: String): String {
+    if (value.isBlank()) return "日期未定"
+    return runCatching {
+        val parser = SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).apply { isLenient = false }
+        val raw = parser.parse(value) ?: return@runCatching value
+        SimpleDateFormat("M/d", Locale.CHINA).format(raw)
+    }.getOrDefault(value)
+}
+
+private fun todayIsoDate(): String =
+    SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).format(Date())
+
+/**
+ * 只有同一天才用当前时刻判断“已过/进行中”。
+ * 之前只比 HH:mm，导致下午看三天行程时，第 2、3 天的上午时段全被压暗。
+ */
+private fun nodePhase(
+    node: PlanNode,
+    planDate: String,
+    nowMinutes: Int,
+    todayIso: String,
+): String {
+    val nodeDate = node.date.ifBlank { planDate }
+    if (nodeDate.isNotBlank()) {
+        if (nodeDate < todayIso) return "past"
+        if (nodeDate > todayIso) return "future"
+    }
+    return when {
+        parseMinutes(node.end) <= nowMinutes -> "past"
+        parseMinutes(node.start) <= nowMinutes -> "now"
+        else -> "future"
+    }
 }
 
 /** 行程页标题只保留“杭州两日游”：去掉日期、括号和“据偏好生成”。 */
@@ -1424,7 +1521,7 @@ fun NotifyScreen(
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         Text(
-            text = "一个变化只产生一条行动项；App 内成员自动收到，只有需要打电话确认的才需要你点一下。",
+            text = "共 ${notifications.size} 条。点「知道了」只是收起，记录仍留在这里；撤销行程也不会删掉这些记录。",
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             fontSize = 12.sp,
             color = Muted,
@@ -1470,6 +1567,8 @@ private fun ReminderRow(
                 text = when (row.kind) {
                     "auto" -> "已自动通知 App 内成员，不需要你再操作"
                     "assist" -> "需要你联系：${row.person}"
+                    "patrol" -> "已收起；需要时可回到这里查看"
+                    "undo" -> "撤销记录；原提醒保留在下方"
                     else -> "只读知会，无需操作"
                 },
                 fontSize = 10.sp,

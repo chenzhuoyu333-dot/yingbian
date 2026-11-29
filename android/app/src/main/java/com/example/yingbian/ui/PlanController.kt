@@ -430,10 +430,40 @@ class PlanController(
     }
 
     fun dismissPatrol() {
+        val result = patrolResult
         patrolDismissed = true
+        if (result?.needsAttention == true) {
+            pushNotification(
+                NotificationRow(
+                    id = "patrol_" + result.summary.hashCode() + "_" +
+                        result.alerts.joinToString("|") { it.nodeId + it.kind + it.title }.hashCode(),
+                    title = "管家提醒已收起",
+                    text = result.summary,
+                    level = if (result.severity == "urgent") "打断" else "知会",
+                    person = "管家",
+                    kind = "patrol",
+                )
+            )
+        }
     }
 
-    fun dismissAutoWeather() {
+    fun dismissAutoWeather(remember: Boolean = true) {
+        if (remember) {
+            autoWeatherAlert?.let { alert ->
+                pushNotification(
+                    NotificationRow(
+                        id = "weather_" + alert.nodeId + "_" + alert.title.hashCode(),
+                        title = "天气提醒已收起",
+                        text = listOf(alert.title, alert.detail)
+                            .filter { it.isNotBlank() }
+                            .joinToString("："),
+                        level = if (alert.severity == "urgent") "打断" else "知会",
+                        person = "管家",
+                        kind = "patrol",
+                    )
+                )
+            }
+        }
         autoWeatherAlert = null
     }
 
@@ -449,7 +479,7 @@ class PlanController(
             record("采用了方案「${scheme.label}」")
             planBeforeApply = base
             lastScheme = scheme
-            notifications = buildNotifications(scheme, base)
+            pushNotifications(buildNotifications(scheme, base))
             notificationSelection = notifications.map { it.id }.toSet()
             todos = emptyList()
             todoDone = emptySet()
@@ -946,7 +976,7 @@ class PlanController(
             record("采用了方案「${scheme.label}」")
             planBeforeApply = base
             lastScheme = scheme
-            notifications = buildNotifications(scheme, base)
+            pushNotifications(buildNotifications(scheme, base))
             notificationSelection = notifications.map { it.id }.toSet()
             todos = emptyList()
             todoDone = emptySet()
@@ -974,6 +1004,21 @@ class PlanController(
 
     fun closeCheckin() {
         if (checkinLoading) return
+        checkinResult?.let { result ->
+            val title = result.nodeTitle.ifBlank { "当前站点" }
+            pushNotification(
+                NotificationRow(
+                    id = "checkin_" + result.nodeId + "_" + result.minutes + "_" + result.status,
+                    title = if (result.minutes > 0) "晚到提醒：$title" else "到达提醒：$title",
+                    text = result.message.ifBlank {
+                        if (result.minutes > 0) "已晚到 ${result.minutes} 分钟" else "已记录到达"
+                    },
+                    level = if (result.minutes >= 10) "打断" else "知会",
+                    person = "管家",
+                    kind = "patrol",
+                )
+            )
+        }
         checkinOpen = false
         checkinError = null
         checkinInitialNodeId = null
@@ -1021,7 +1066,7 @@ class PlanController(
             record("采用了方案「${scheme.label}」")
             planBeforeApply = base
             lastScheme = scheme
-            notifications = buildNotifications(scheme, base)
+            pushNotifications(buildNotifications(scheme, base))
             notificationSelection = notifications.map { it.id }.toSet()
             todos = emptyList()
             todoDone = emptySet()
@@ -1102,8 +1147,20 @@ class PlanController(
             impact = null
             schemes = emptyList()
             selectedSchemeId = null
-            notifications = emptyList()
-            notificationSelection = emptySet()
+            // 撤销只回退行程，不抹掉“刚才发生过什么”。提醒页保留原记录，
+            // 并补一条撤销说明，避免用户点完撤销后找不到刚才的提醒。
+            val preserved = notifications
+            notifications = listOf(
+                NotificationRow(
+                    id = "undo_" + (plan?.version ?: 1) + "_" + System.currentTimeMillis(),
+                    title = "已撤销刚才的调整",
+                    text = "行程已回到 v${plan?.version ?: 1}；之前的提醒保留在下方。",
+                    level = "知会",
+                    person = "管家",
+                    kind = "undo",
+                )
+            ) + preserved
+            notificationSelection = notifications.map { it.id }.toSet()
             todos = emptyList()
             todoDone = emptySet()
             lastScheme = null
@@ -1322,6 +1379,16 @@ class PlanController(
                 script = "我们行程有调整：$detail。和你说一声，别白跑一趟。",
             )
         )
+    }
+
+    /** 提醒收件箱：后来的在上面，同一条不重复塞。 */
+    private fun pushNotification(row: NotificationRow) {
+        if (notifications.any { it.id == row.id }) return
+        notifications = (listOf(row) + notifications).take(30)
+    }
+
+    private fun pushNotifications(rows: List<NotificationRow>) {
+        rows.asReversed().forEach(::pushNotification)
     }
 
     private fun buildTodos(
