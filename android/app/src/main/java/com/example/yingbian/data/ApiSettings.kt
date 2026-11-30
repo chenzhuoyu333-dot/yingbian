@@ -110,6 +110,23 @@ class ApiSettings(context: Context) {
         prefs.edit().putString(KEY_LOC_NOTICES + planId, raw).apply()
     }
 
+    /** 已经看过的提醒 id：打开过「提醒」页后写入，红点只统计没看过的。 */
+    fun seenNoticeIds(planId: String): Set<String> {
+        if (planId.isBlank()) return emptySet()
+        return prefs.getString(KEY_NOTICES_SEEN + planId, "").orEmpty()
+            .split("|")
+            .filter { it.isNotBlank() }
+            .toSet()
+    }
+
+    fun markNoticesSeen(planId: String, ids: Collection<String>) {
+        if (planId.isBlank() || ids.isEmpty()) return
+        val merged = (seenNoticeIds(planId) + ids.filter { it.isNotBlank() })
+            .toList()
+            .takeLast(80)
+        prefs.edit().putString(KEY_NOTICES_SEEN + planId, merged.joinToString("|")).apply()
+    }
+
     val hasCustomBase: Boolean
         get() = prefs.getString(KEY_BASE, null) != null
 
@@ -155,6 +172,7 @@ class ApiSettings(context: Context) {
         const val KEY_TRACKING_STOPPED = "trip_tracking_stopped"
         const val KEY_ARRIVED = "arrived_nodes_"
         const val KEY_LOC_NOTICES = "loc_notices_"
+        const val KEY_NOTICES_SEEN = "notices_seen_"
     }
 }
 

@@ -224,6 +224,9 @@ def _node_point(node: Node) -> tuple[float, float] | None:
 
 NEAR_RADIUS_M = 1500        # 超过这个距离就认为不在任何计划点附近
 LATE_TOLERANCE_MIN = 10     # 落后 10 分钟以内不算晚
+ARRIVE_RADIUS_M = 250       # 普通景点：站在这个范围里就算到了
+# 集合点是一个大校区/大景区的地名，坐标只是其中一个点，范围要放宽
+MEET_ARRIVE_RADIUS_M = 800
 
 
 def _active_day(plan: Plan, today: str | None) -> str:
@@ -321,12 +324,13 @@ def locate(
     if should.id != node.id:
         drift = max(0, now_minutes - should.start)
 
+    radius = MEET_ARRIVE_RADIUS_M if node.id.endswith("_meet") else ARRIVE_RADIUS_M
     base = {
         "atNodeId": node.id,
         "atNodeTitle": node.title,
         "atDistanceM": distance,
         # 就在当前目标点旁边 → 可以直接提示“到了，打卡吗？”
-        "arrived": distance <= 250 and node.id == should.id,
+        "arrived": distance <= radius and node.id == should.id,
         "shouldNodeId": should.id,
         "shouldNodeTitle": should.title,
         "shouldStart": should.start,

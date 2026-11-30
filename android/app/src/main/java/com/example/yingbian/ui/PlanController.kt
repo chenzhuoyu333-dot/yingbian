@@ -112,6 +112,16 @@ class PlanController(
         private set
     var notifications by mutableStateOf<List<NotificationRow>>(emptyList())
         private set
+    /** 提醒红点：只统计还没打开「提醒」页看过的消息。 */
+    private var noticesSeenRevision by mutableStateOf(0)
+    val unseenNotificationCount: Int
+        get() {
+            noticesSeenRevision
+            val planId = plan?.planId.orEmpty()
+            if (planId.isBlank() || notifications.isEmpty()) return 0
+            val seen = settings?.seenNoticeIds(planId).orEmpty()
+            return notifications.count { it.id !in seen }
+        }
     var notificationSelection by mutableStateOf<Set<String>>(emptySet())
         private set
     var todos by mutableStateOf<List<TodoRow>>(emptyList())
@@ -1187,7 +1197,7 @@ class PlanController(
             schemes = emptyList()
             selectedSchemeId = null
             schemeSheetOpen = false
-            screen = AppScreen.Notify
+            openScreen(AppScreen.Notify)
             scenario = DemoScenario.RAIN
         } catch (exception: Exception) {
             error = exception.message ?: "应用方案失败"
@@ -1277,7 +1287,7 @@ class PlanController(
             schemes = emptyList()
             selectedSchemeId = null
             eventTitle = "到达晚到 ${result.minutes} 分钟"
-            screen = AppScreen.Notify
+            openScreen(AppScreen.Notify)
             checkinOpen = false
             checkinResult = null
             checkinSelectedId = null
@@ -1446,6 +1456,15 @@ class PlanController(
 
     fun openScreen(target: AppScreen) {
         screen = target
+        // 打开「提醒」页就算看过了：红点只提示没看过的新消息，不一直挂着
+        if (target == AppScreen.Notify) markNotificationsRead()
+    }
+
+    fun markNotificationsRead() {
+        val planId = plan?.planId.orEmpty()
+        if (planId.isBlank() || notifications.isEmpty()) return
+        settings?.markNoticesSeen(planId, notifications.map { it.id })
+        noticesSeenRevision++
     }
 
     fun openImpact() {
@@ -1593,6 +1612,7 @@ class PlanController(
             listOf(NotificationRow(id, title, text, "info", memberName, "arrival")) +
                 notifications.filterNot { it.id == id }
             ).take(30)
+        if (screen == AppScreen.Notify) markNotificationsRead()
     }
 
     /** 把本地保存的到站记录读回提醒列表（新的在上面）。 */
@@ -1614,6 +1634,7 @@ class PlanController(
     private fun pushNotification(row: NotificationRow) {
         if (notifications.any { it.id == row.id }) return
         notifications = (listOf(row) + notifications).take(30)
+        if (screen == AppScreen.Notify) markNotificationsRead()
     }
 
     private fun pushNotifications(rows: List<NotificationRow>) {

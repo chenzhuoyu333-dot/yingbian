@@ -484,8 +484,13 @@ fun YingBianRoot() {
                     IconButton(onClick = { controller.openScreen(AppScreen.Notify) }) {
                         BadgedBox(
                             badge = {
-                                if (controller.notifications.isNotEmpty()) {
-                                    Badge { Text(controller.notifications.size.toString(), fontSize = 9.sp) }
+                                if (controller.unseenNotificationCount > 0) {
+                                    Badge {
+                                        Text(
+                                            controller.unseenNotificationCount.toString(),
+                                            fontSize = 9.sp,
+                                        )
+                                    }
                                 }
                             },
                         ) {
@@ -606,7 +611,8 @@ fun YingBianRoot() {
                         busy = controller.loading,
                         error = controller.error,
                         onLocate = {
-                            withContext(Dispatchers.IO) { locationHelper.lastKnown() }
+                            // 校准出发点必须用新的定位，不能用上次缓存的点
+                            withContext(Dispatchers.IO) { locationHelper.currentLocation(8_000) }
                         },
                         onCreate = { city, start, end, text, place, lat, lng, pace, maxTransit ->
                             scope.launch {

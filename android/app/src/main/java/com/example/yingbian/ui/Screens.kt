@@ -732,6 +732,7 @@ fun NewPlanScreen(
     var startLat by remember { mutableStateOf<Double?>(null) }
     var startLng by remember { mutableStateOf<Double?>(null) }
     var locating by remember { mutableStateOf(false) }
+    var locateError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     var regionOpen by remember { mutableStateOf(false) }
     var dateOpen by remember { mutableStateOf(false) }
@@ -835,6 +836,46 @@ fun NewPlanScreen(
             color = Muted,
             modifier = Modifier.padding(start = 2.dp),
         )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(
+                onClick = {
+                    if (locating) return@TextButton
+                    locating = true
+                    locateError = null
+                    scope.launch {
+                        val point = onLocate()
+                        if (point == null) {
+                            locateError = "没取到定位：请打开手机定位，并允许本应用使用位置"
+                        } else {
+                            startLat = point.first
+                            startLng = point.second
+                            if (startPlace.isBlank()) startPlace = "我的位置"
+                        }
+                        locating = false
+                    }
+                },
+                contentPadding = PaddingValues(0.dp),
+            ) {
+                Text(if (locating) "定位中…" else "用我的位置校准", fontSize = 12.sp)
+            }
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = if (startLat != null && startLng != null) {
+                    "已按当前位置校准（名字保留）"
+                } else {
+                    "名字照填，坐标用手机定位"
+                },
+                fontSize = 10.sp,
+                color = if (startLat != null && startLng != null) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    Muted
+                },
+            )
+        }
+        if (locateError != null) {
+            Text(locateError!!, fontSize = 11.sp, color = ConflictOrange)
+        }
 
         Spacer(Modifier.height(22.dp))
         Text("节奏", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Ink)
