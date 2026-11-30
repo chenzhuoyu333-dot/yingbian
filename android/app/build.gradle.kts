@@ -13,8 +13,8 @@ android {
         applicationId = "com.example.yingbian"
         minSdk = 24
         targetSdk = 37
-        versionCode = 21
-        versionName = "1.3.6"
+        versionCode = 23
+        versionName = "1.3.8"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

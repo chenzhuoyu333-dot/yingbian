@@ -420,7 +420,8 @@ fun YingBianRoot() {
         if (!foreground) return@LaunchedEffect
         while (true) {
             // 进页面先立刻查一次，之后每 60 秒一次：到站不用再手动点“定位”
-            if (controller.plan != null && !controller.loading && !controller.trackingOn &&
+            // 不管后台服务开没开，App 在前台就自己查：服务挂了也不会“从来不检查”
+            if (controller.plan != null && !controller.loading &&
                 locationHelper.hasPermission()
             ) {
                 val point = withContext(Dispatchers.IO) { locationHelper.currentLocation(5_000) }
@@ -658,6 +659,7 @@ fun YingBianRoot() {
                                 locateHint = controller.locateHint,
                                 onOpenHintFix = { controller.openLocateHintFix() },
                                 trackingOn = controller.trackingOn,
+                                locationReady = locationHelper.hasPermission(),
                                 onToggleTracking = { on -> requestTracking(on) },
                                 weatherLocation = controller.weatherLocation,
                                 weatherError = controller.weatherError,
@@ -928,6 +930,7 @@ fun YingBianRoot() {
                 }
             },
             onDismiss = { controller.clearLocateResult() },
+            onUnlock = { scope.launch { controller.unlockLocateBlocked() } },
         )
     }
 

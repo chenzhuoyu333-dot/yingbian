@@ -66,7 +66,9 @@ class TripTrackingService : Service() {
         if (!helper.hasPermission()) return
         if (settings.lastPlanId.isBlank()) return
         val point = helper.currentLocation(8_000) ?: return
-        val result = repo.locate(point.first, point.second)
+        // 已打卡的站点不再参与“落后”判断，否则人在刚打完卡的景点会被误报落后几小时
+        val done = settings.arrivedNodes(settings.lastPlanId)
+        val result = repo.locate(point.first, point.second, skipNodeIds = done)
         TrackBus.publish(result)
         if (!result.arrived && !result.isBehind) return
         val key = if (result.arrived) "arrive:${result.atNodeId}" else "behind:${result.shouldNodeId}"

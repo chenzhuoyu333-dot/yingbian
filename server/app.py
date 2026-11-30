@@ -745,8 +745,13 @@ def post_locate(plan_id: str, body: dict = Body(...)):
         stamp = datetime.now()
         now_minutes = stamp.hour * 60 + stamp.minute
 
+    raw_skip = body.get("skipNodeIds")
+    skip_ids: set[str] = set()
+    if isinstance(raw_skip, (list, tuple)):
+        skip_ids = {str(item) for item in raw_skip if str(item).strip()}
+
     try:
-        result = location_locate(plan, lat, lng, now_minutes)
+        result = location_locate(plan, lat, lng, now_minutes, skip_ids=skip_ids)
     except Exception as exc:
         return _error("LOCATE_FAILED", str(exc))
 

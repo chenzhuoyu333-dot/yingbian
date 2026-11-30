@@ -242,6 +242,7 @@ def locate(
     lng: float,
     now_minutes: int,
     today: str | None = None,
+    skip_ids: set[str] | None = None,
 ) -> dict[str, Any]:
     """根据当前位置和当前时间，判断你落后了吗，落后就给出改法。
 
@@ -254,13 +255,31 @@ def locate(
     不做持续定位、不上传轨迹：只在用户主动点一下时算一次。
     """
     day = _active_day(plan, today)
-    day_nodes = [
+    base_nodes = [
         node
         for node in plan.nodes
         if not node.dropped and (not node.date or node.date == day)
     ]
+    if not base_nodes:
+        base_nodes = [node for node in plan.nodes if not node.dropped]
+
+    # 已经打卡过的站点不再参与“该在哪 / 落后多少”的判断：
+    # 人还站在刚打完卡的景点门口，不该被算成“落后 700 分钟”。
+    skip = set(skip_ids or ())
+    day_nodes = [node for node in base_nodes if node.id not in skip]
     if not day_nodes:
-        day_nodes = [node for node in plan.nodes if not node.dropped]
+        return {
+            "status": "on_track",
+            "message": "今天的站点都已打卡，按计划继续就好",
+            "atNodeId": "",
+            "atNodeTitle": "",
+            "atDistanceM": 0,
+            "arrived": False,
+            "shouldNodeId": "",
+            "shouldNodeTitle": "",
+            "driftMinutes": 0,
+            "schemes": [],
+        }
 
     located = [
         (node, _node_point(node))

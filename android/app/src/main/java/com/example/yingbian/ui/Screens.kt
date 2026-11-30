@@ -99,6 +99,7 @@ fun PlanScreen(
     locateHint: LocateResult? = null,
     onOpenHintFix: () -> Unit = {},
     trackingOn: Boolean = false,
+    locationReady: Boolean = false,
     onToggleTracking: (Boolean) -> Unit = {},
     onVote: () -> Unit = {},
     onActivity: () -> Unit = {},
@@ -144,6 +145,7 @@ fun PlanScreen(
             voteOpen = voteOpen,
             locateLoading = locateLoading,
             trackingOn = trackingOn,
+            locationReady = locationReady,
             onWeather = { weatherOpen = true },
             onLocate = { locatePanelOpen = true },
             onActivity = onActivity,
@@ -438,6 +440,7 @@ private fun PlanHeader(
     voteOpen: Boolean,
     locateLoading: Boolean,
     trackingOn: Boolean,
+    locationReady: Boolean,
     onWeather: () -> Unit,
     onLocate: () -> Unit,
     onActivity: () -> Unit,
@@ -466,6 +469,7 @@ private fun PlanHeader(
             text = when {
                 locateLoading -> "定位中…"
                 trackingOn -> "定位 · 开"
+                locationReady -> "定位 · 自动"
                 else -> "定位"
             },
             onClick = onLocate,
@@ -1053,6 +1057,7 @@ fun LocateDialog(
     result: LocateResult,
     onUseScheme: (RepairScheme) -> Unit,
     onDismiss: () -> Unit,
+    onUnlock: (() -> Unit)? = null,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1098,10 +1103,17 @@ fun LocateDialog(
                 } else if (result.isBehind) {
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        "暂时没有安全的自动改法：这一站或后面的站点已锁定，或者已经来不及了。可以先解锁站点，或手动调整后面的安排。",
+                        "暂时没有安全的自动改法：这一站或后面的站点已锁定，或者已经来不及了。" +
+                            "可以解锁卡住的那一站，再自动算一次改法。",
                         fontSize = 11.sp,
                         color = Muted,
                     )
+                    if (result.blockedNode != null && onUnlock != null) {
+                        Spacer(Modifier.height(6.dp))
+                        OutlinedButton(onClick = onUnlock) {
+                            Text("解锁并重新计算", fontSize = 11.sp)
+                        }
+                    }
                 }
             }
         },

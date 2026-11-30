@@ -99,7 +99,12 @@ interface PlanRepository {
      * 按当前位置判断是否落后于计划。
      * now 传 "HH:mm" 可以在演示时模拟"现在是下午五点"；不传就用服务器当前时间。
      */
-    suspend fun locate(lat: Double, lng: Double, now: String? = null): LocateResult
+    suspend fun locate(
+        lat: Double,
+        lng: Double,
+        now: String? = null,
+        skipNodeIds: Set<String> = emptySet(),
+    ): LocateResult
 
     // ── 多人协作 ──────────────────────────────────
     /** 加入行程（幂等），返回当前成员列表 */
@@ -446,7 +451,12 @@ class MockPlanRepository(private val context: Context) : PlanRepository {
         )
     }
 
-    override suspend fun locate(lat: Double, lng: Double, now: String?): LocateResult {
+    override suspend fun locate(
+        lat: Double,
+        lng: Double,
+        now: String?,
+        skipNodeIds: Set<String>,
+    ): LocateResult {
         // 离线演示：给一条确定的"落后 40 分钟"，方案复用内置素材，
         // 让"定位 → 落后 → 改法"这条链路在没有网络时也能演
         val plan = current ?: loadPlan()
@@ -861,12 +871,20 @@ class RemotePlanRepository(
     private fun currentDayIso(): String =
         java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
 
-    override suspend fun locate(lat: Double, lng: Double, now: String?): LocateResult {
+    override suspend fun locate(
+        lat: Double,
+        lng: Double,
+        now: String?,
+        skipNodeIds: Set<String>,
+    ): LocateResult {
         val body = JSONObject()
             .put("memberId", settings.memberId)
             .put("lat", lat)
             .put("lng", lng)
         if (!now.isNullOrBlank()) body.put("now", now)
+        if (skipNodeIds.isNotEmpty()) {
+            body.put("skipNodeIds", org.json.JSONArray(skipNodeIds.toList()))
+        }
         return PlanJson.parseLocate(request("POST", "/api/plan/$planId/locate", body))
     }
 

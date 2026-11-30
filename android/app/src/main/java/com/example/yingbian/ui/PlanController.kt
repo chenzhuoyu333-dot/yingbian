@@ -25,8 +25,15 @@ import com.example.yingbian.data.Weather
 import com.example.yingbian.data.displayTitle
 import com.example.yingbian.data.parseMinutes
 import java.text.SimpleDateFormat
+import kotlin.math.asin
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
 import java.util.Date
 import java.util.Locale
+
+/** 到站判定半径：景区/校园的 POI 是一个点，放宽到 400 米。 */
+private const val ARRIVE_RADIUS_M = 400
 
 enum class AppScreen(val label: String) {
     Home("计划"),
@@ -168,6 +175,7 @@ class PlanController(
         private set
     var locateLoading by mutableStateOf(false)
         private set
+    private var lastLocatePoint: Pair<Double, Double>? = null
     /** 自动定位发现的“到了/落后了”，只做卡片提示，不弹大窗 */
     var locateHint by mutableStateOf<LocateResult?>(null)
         private set
@@ -278,9 +286,10 @@ class PlanController(
      * now 留空用服务器时间；演示时可以传 "17:00" 把场景演出来。
      */
     suspend fun checkLocation(lat: Double, lng: Double, now: String? = null) {
+        lastLocatePoint = lat to lng
         locateLoading = true
         try {
-            locateResult = repo.locate(lat, lng, now)
+            locateResult = repo.locate(lat, lng, now, arrivedNodeIds)
         } catch (exception: Exception) {
             error = exception.message ?: "定位检查失败"
         } finally {
@@ -292,13 +301,55 @@ class PlanController(
         locateResult = null
     }
 
+    /** 落后但没有安全改法时：把卡住的那一站解锁，再用刚才的位置重算一次。 */
+    suspend fun unlockLocateBlocked() {
+        val nodeId = locateResult?.blockedNode ?: return
+        try {
+            plan = repo.setLocked(nodeId, false)
+            todayEmpty = false
+        } catch (exception: Exception) {
+            error = exception.message ?: "解锁失败"
+            return
+        }
+        record("解锁了「${plan?.node(nodeId)?.displayTitle ?: nodeId}」，重新计算改法")
+        lastLocatePoint?.let { (lat, lng) -> checkLocation(lat, lng) }
+    }
+
     /**
      * 前台自动检查：只在本机有定位权限时调用。
      * 到了目标点就提示打卡；落后超过容差就提示“要不要改行程”。
      * 同一个节点只提醒一次，避免每分钟弹同一句话。
      */
     suspend fun autoLocate(lat: Double, lng: Double, now: String? = null) {
-        val result = runCatching { repo.locate(lat, lng, now) }.getOrNull() ?: return
+        // 先按“人站在哪”判断，不跟计划时刻绑定：早到 10 分钟也该弹到站。
+        val current = plan
+        if (current != null) {
+            val near = nearestUnarrivedNode(lat, lng, current)
+            if (near != null) {
+                val (node, distance) = near
+                val hint = LocateResult(
+                    status = "on_track",
+                    message = "",
+                    atNodeTitle = node.displayTitle,
+                    atNodeId = node.id,
+                    atDistanceM = distance,
+                    arrived = true,
+                    shouldNodeTitle = node.displayTitle,
+                    shouldNodeId = node.id,
+                    driftMinutes = 0,
+                    schemes = emptyList(),
+                )
+                val key = "arrive:${node.id}"
+                locateHint = hint
+                if (key == locateHintKey) return
+                locateHintKey = key
+                promptArrival(hint)
+                return
+            }
+        }
+        val result = runCatching {
+            repo.locate(lat, lng, now, arrivedNodeIds)
+        }.getOrNull() ?: return
         if (!result.arrived && !result.isBehind) {
             locateHint = null
             locateHintKey = ""
@@ -314,6 +365,39 @@ class PlanController(
             return
         }
         record("定位发现落后 ${result.driftMinutes} 分钟")
+    }
+
+    /** 离你最近、还没打卡、且不是太远以后的站点；400 米内才算到（校园/景区 POI 是一个点，范围放宽些）。 */
+    private fun nearestUnarrivedNode(
+        lat: Double,
+        lng: Double,
+        current: Plan,
+    ): Pair<com.example.yingbian.data.PlanNode, Int>? {
+        val today = todayIso()
+        val arrived = arrivedNodeIds
+        val now = currentMinuteOfDay()
+        return current.nodes
+            .asSequence()
+            .filter { !it.overnight && it.id !in arrived }
+            .filter { it.date.isBlank() || it.date == today }
+            // 晚些时候才去的站先不提示（例如上午在同一个地点打卡，不要顺手把晚上的也弹了）
+            .filter { parseMinutes(it.start) - now <= 180 }
+            .mapNotNull { node ->
+                val nodeLat = node.lat ?: return@mapNotNull null
+                val nodeLng = node.lng ?: return@mapNotNull null
+                node to distanceM(lat, lng, nodeLat, nodeLng)
+            }
+            .filter { it.second <= ARRIVE_RADIUS_M }
+            .minByOrNull { it.second }
+    }
+
+    private fun distanceM(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Int {
+        val r = 6371000.0
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLng = Math.toRadians(lng2 - lng1)
+        val h = sin(dLat / 2) * sin(dLat / 2) +
+            cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) * sin(dLng / 2) * sin(dLng / 2)
+        return (2 * r * asin(sqrt(h))).toInt()
     }
 
     /**

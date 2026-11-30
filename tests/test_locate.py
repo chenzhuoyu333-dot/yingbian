@@ -113,6 +113,38 @@ class LocateTest(unittest.TestCase):
         self.assertEqual(result["status"], "no_location_data")
         self.assertTrue(result["message"])
 
+    def test_skipping_checked_in_nodes_avoids_false_behind(self):
+        # 同一地点排了早晚两站：09:30 已打卡，21:30 是晚场。
+        # 人还站在这里时 21:24 查一次位置，不该被算成“落后 713 分钟”。
+        first = Node(
+            id="morning", type="place", title="华南理工",
+            start=9 * 60 + 30, end=9 * 60 + 50, indoor=False, confirmed=False,
+            poi={"lat": 30.245, "lng": 120.160},
+        )
+        evening = Node(
+            id="evening", type="place", title="华南理工",
+            start=21 * 60 + 30, end=22 * 60 + 30, indoor=False, confirmed=False,
+            poi={"lat": 30.245, "lng": 120.160},
+        )
+        plan = Plan(plan_id="same", title="同地点", date="", days=1, edges=[], nodes=[first, evening])
+        result = locate(plan, 30.2450, 120.1600, 21 * 60 + 24, skip_ids={"morning"})
+        self.assertEqual(result["status"], "on_track", result)
+        self.assertEqual(result["driftMinutes"], 0)
+        self.assertEqual(result["shouldNodeId"], "evening")
+        self.assertTrue(result["arrived"], "人就在站上，应该提示到站")
+
+    def test_all_nodes_checked_in_is_on_track(self):
+        node = Node(
+            id="only", type="place", title="只剩一站",
+            start=10 * 60, end=11 * 60, indoor=False, confirmed=False,
+            poi={"lat": 30.245, "lng": 120.160},
+        )
+        plan = Plan(plan_id="done", title="已走完", date="", days=1, edges=[], nodes=[node])
+        result = locate(plan, 30.245, 120.160, 12 * 60, skip_ids={"only"})
+        self.assertEqual(result["status"], "on_track")
+        self.assertFalse(result["arrived"])
+        self.assertEqual(result["schemes"], [])
+
     def test_multiday_only_compares_the_active_day(self):
         plan = Plan(
             plan_id="multi",

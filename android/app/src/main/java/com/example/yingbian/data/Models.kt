@@ -27,6 +27,9 @@ data class PlanNode(
     val alternatives: List<Alternative>,
     val place: String,
     val contact: String,
+    /** 高德 POI 坐标；生成的站点才有，用来在手机上判断“到站” */
+    val lat: Double? = null,
+    val lng: Double? = null,
     val persons: List<String>,
     val sacrifice: String,
     /** 多日行程里这个节点属于哪一天（YYYY-MM-DD）；旧计划为空 */
@@ -216,6 +219,8 @@ data class LocateResult(
     val shouldNodeId: String = "",
     val driftMinutes: Int,
     val schemes: List<RepairScheme>,
+    /** 没有可用方案时，卡住的那一站（可以先解锁再重算） */
+    val blockedNode: String? = null,
 ) {
     val isBehind: Boolean get() = status == "behind"
 }
@@ -446,6 +451,12 @@ object PlanJson {
                 },
                 place = item.text("place"),
                 contact = item.text("contact"),
+                lat = item.optJSONObject("poi")
+                    ?.optDouble("lat", Double.NaN)
+                    ?.takeIf { !it.isNaN() },
+                lng = item.optJSONObject("poi")
+                    ?.optDouble("lng", Double.NaN)
+                    ?.takeIf { !it.isNaN() },
                 persons = item.optJSONArray("persons")?.let { array ->
                     (0 until array.length()).map { index -> array.optString(index) }
                 }.orEmpty(),
@@ -648,6 +659,7 @@ object PlanJson {
             shouldNodeId = data.optString("shouldNodeId", ""),
             driftMinutes = data.optInt("driftMinutes", 0),
             schemes = schemes,
+            blockedNode = data.optString("blockedNode", "").ifBlank { null },
         )
     }
 
