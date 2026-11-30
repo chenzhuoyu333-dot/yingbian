@@ -25,7 +25,8 @@ class PatrolTest(unittest.TestCase):
         cls.tight = load_plan("data/plan-saturday.json")  # 零缓冲
 
     def test_quiet_when_all_good(self):
-        result = patrol(self.demo, at("10:30"))
+        # 10:30 时 09:20 的集合点已经打过卡，其余站还没到点 → 不该打扰
+        result = patrol(self.demo, at("10:30"), arrived=["n_meet"])
         self.assertFalse(result["needsAttention"], result["alerts"])
         self.assertEqual(result["severity"], "none")
 

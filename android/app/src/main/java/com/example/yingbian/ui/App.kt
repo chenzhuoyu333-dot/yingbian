@@ -975,9 +975,13 @@ fun YingBianRoot() {
                 result = result,
                 onHandle = { alert ->
                     patrolOpen = false
+                    controller.acknowledgePatrol(alert)
                     handlePatrolAlert(alert)
                 },
-                onDismiss = { patrolOpen = false },
+                onDismiss = {
+                    patrolOpen = false
+                    controller.dismissPatrol()
+                },
             )
         }
     }

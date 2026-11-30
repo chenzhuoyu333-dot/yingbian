@@ -171,6 +171,8 @@ def _check_arrived_near(
 
     best: tuple[float, Node] | None = None
     for node in _today_nodes(plan, today):
+        if not _checkable(node):
+            continue
         point = _point(node)
         if point is None or node.id in arrived:
             continue
@@ -200,6 +202,11 @@ def _check_arrived_near(
     ]
 
 
+def _checkable(node: Node) -> bool:
+    """只有真正要“到一下”的站点才催：交通段和过夜占位不算。"""
+    return not node.overnight and node.type in {"place", "reservation"}
+
+
 def _check_late_start(
     plan: Plan,
     now: int,
@@ -207,8 +214,12 @@ def _check_late_start(
     today: str | None,
 ) -> list[dict]:
     """没按时到：计划开始时间过了还没勾选到达。不需要定位也能判断。"""
+    checkable = [node for node in _today_nodes(plan, today) if _checkable(node)]
+    # 一天已经结束（最后一站结束 30 分钟后）就不再催“没到”，免得半夜弹窗
+    if not checkable or now > max(node.end for node in checkable) + 30:
+        return []
     overdue: list[tuple[int, Node]] = []
-    for node in _today_nodes(plan, today):
+    for node in checkable:
         if node.id in arrived:
             continue
         # 只提醒"真正要去的地方"：交通段、集合点、住宿占位都不是

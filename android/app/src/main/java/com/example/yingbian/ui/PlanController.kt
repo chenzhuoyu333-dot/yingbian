@@ -588,9 +588,38 @@ class PlanController(
             }
     }
 
+    /** 把一条系统提醒写进「提醒」历史：重启 App 后还能翻到。 */
+    private fun persistNotice(id: String, title: String, text: String) {
+        val planId = plan?.planId.orEmpty()
+        if (planId.isBlank() || id.isBlank()) return
+        settings?.upsertLocationNotice(planId, id, title, text)
+        upsertNoticeRow(id, title, text)
+    }
+
+    /** 用户在弹窗上确认/收起一条提醒：落一条历史。 */
+    fun acknowledgePatrol(alert: PatrolAlert? = null) {
+        val result = patrolResult ?: return
+        val target = alert ?: result.alerts.firstOrNull() ?: return
+        val text = buildString {
+            append(stamp()).append(' ')
+            append(target.title)
+            if (target.detail.isNotBlank()) append("：").append(target.detail)
+        }
+        persistNotice(
+            "patrol:${target.kind}:${target.nodeId}",
+            when (target.kind) {
+                "late_start" -> "到点提醒"
+                "weather" -> "天气提醒"
+                else -> "行程提醒"
+            },
+            text,
+        )
+    }
+
     fun dismissPatrol() {
         val result = patrolResult
         patrolDismissed = true
+        acknowledgePatrol()
         if (result?.needsAttention == true) {
             pushNotification(
                 NotificationRow(
@@ -607,21 +636,15 @@ class PlanController(
     }
 
     fun dismissAutoWeather(remember: Boolean = true) {
-        if (remember) {
-            autoWeatherAlert?.let { alert ->
-                pushNotification(
-                    NotificationRow(
-                        id = "weather_" + alert.nodeId + "_" + alert.title.hashCode(),
-                        title = "天气提醒已收起",
-                        text = listOf(alert.title, alert.detail)
-                            .filter { it.isNotBlank() }
-                            .joinToString("："),
-                        level = if (alert.severity == "urgent") "打断" else "知会",
-                        person = "管家",
-                        kind = "patrol",
-                    )
-                )
-            }
+        autoWeatherAlert?.let { alert ->
+            val body = listOf(alert.title, alert.detail)
+                .filter { it.isNotBlank() }
+                .joinToString("：")
+            persistNotice(
+                "weather:" + alert.nodeId,
+                "天气提醒",
+                stamp() + " " + body + if (remember) "" else "（已选择调整方案）",
+            )
         }
         autoWeatherAlert = null
     }
