@@ -175,6 +175,9 @@ class PlanController(
         private set
     var locateLoading by mutableStateOf(false)
         private set
+    /** 上次自动检查的文字（“20:15 距「万胜围」320 米”），让用户看到它真的在查 */
+    var lastAutoCheck by mutableStateOf("")
+        private set
     private var lastLocatePoint: Pair<Double, Double>? = null
     /** 自动定位发现的“到了/落后了”，只做卡片提示，不弹大窗 */
     var locateHint by mutableStateOf<LocateResult?>(null)
@@ -200,6 +203,9 @@ class PlanController(
 
     val memberName: String
         get() = settings?.memberName ?: "我"
+
+    private fun stamp(): String =
+        SimpleDateFormat("HH:mm", Locale.CHINA).format(Date())
 
     private fun record(text: String, name: String? = null) {
         val at = SimpleDateFormat("HH:mm", Locale.CHINA).format(Date())
@@ -340,6 +346,7 @@ class PlanController(
                     schemes = emptyList(),
                 )
                 val key = "arrive:${node.id}"
+                lastAutoCheck = stamp() + " 到「${node.displayTitle}」" + distance + " 米内"
                 locateHint = hint
                 if (key == locateHintKey) return
                 locateHintKey = key
@@ -350,6 +357,11 @@ class PlanController(
         val result = runCatching {
             repo.locate(lat, lng, now, arrivedNodeIds)
         }.getOrNull() ?: return
+        lastAutoCheck = if (result.atNodeTitle.isNotBlank()) {
+            stamp() + " 距「${result.atNodeTitle}」${result.atDistanceM} 米"
+        } else {
+            stamp() + " " + result.message.take(18)
+        }
         if (!result.arrived && !result.isBehind) {
             locateHint = null
             locateHintKey = ""
@@ -482,6 +494,9 @@ class PlanController(
     /** 后台服务每 60 秒推来的结果，和前台自动检测走同一条展示逻辑 */
     suspend fun applyBackgroundLocate(result: LocateResult) {
         if (!result.arrived && !result.isBehind) return
+        if (result.atNodeTitle.isNotBlank()) {
+            lastAutoCheck = stamp() + " 距「${result.atNodeTitle}」${result.atDistanceM} 米"
+        }
         locateHint = result
         if (result.arrived) promptArrival(result)
     }

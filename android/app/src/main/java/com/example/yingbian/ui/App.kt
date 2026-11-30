@@ -249,17 +249,6 @@ fun YingBianRoot() {
         }
     }
 
-    val arrivalPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions(),
-    ) { grants ->
-        if (grants.values.any { it }) {
-            scope.launch {
-                val point = withContext(Dispatchers.IO) { locationHelper.currentLocation() }
-                if (point != null) controller.autoLocate(point.first, point.second)
-            }
-        }
-    }
-
     val locateLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { grants ->
@@ -283,6 +272,52 @@ fun YingBianRoot() {
         }
     }
 
+    /** 行程中后台检测：前台服务 + 常驻通知，每 60 秒看一次位置。 */
+    fun startTripTracking(quiet: Boolean = false) {
+        runCatching {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, TripTrackingService::class.java),
+            )
+            controller.setTracking(true)
+            settings.trackingEnabled = true
+            settings.trackingStoppedByUser = false
+            if (!quiet) {
+                Toast.makeText(context, "已开启，状态栏会有一条常驻通知", Toast.LENGTH_SHORT).show()
+            }
+        }.onFailure { error ->
+            controller.setTracking(false)
+            Toast.makeText(context, "开启失败：${error.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /** 只要授权过就一直检测；打开 App 或回到前台都自动拉起，不用每次点开关。 */
+    fun ensureTripTracking() {
+        if (!locationHelper.hasPermission()) return
+        if (settings.trackingStoppedByUser) return
+        startTripTracking(quiet = true)
+    }
+
+    fun stopTripTracking() {
+        context.stopService(Intent(context, TripTrackingService::class.java))
+        controller.setTracking(false)
+        settings.trackingEnabled = false
+        settings.trackingStoppedByUser = true
+    }
+
+    val arrivalPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { grants ->
+        if (grants.values.any { it }) {
+            // 授权一次就够了：马上开始后台检测，用户不用再点“定位·开”
+            startTripTracking(quiet = true)
+            scope.launch {
+                val point = withContext(Dispatchers.IO) { locationHelper.currentLocation() }
+                if (point != null) controller.autoLocate(point.first, point.second)
+            }
+        }
+    }
+
     // 打开真实行程且还没给定位权限时，自动申请一次；授权后马上检测是否已到
     LaunchedEffect(controller.screen, controller.plan?.planId) {
         if (askedArrivalPermission) return@LaunchedEffect
@@ -297,25 +332,6 @@ fun YingBianRoot() {
         )
     }
 
-    /** 行程中后台检测：前台服务 + 常驻通知，每 60 秒看一次位置。 */
-    fun startTripTracking() {
-        runCatching {
-            ContextCompat.startForegroundService(
-                context,
-                Intent(context, TripTrackingService::class.java),
-            )
-            controller.setTracking(true)
-            Toast.makeText(context, "已开启，状态栏会有一条常驻通知", Toast.LENGTH_SHORT).show()
-        }.onFailure { error ->
-            controller.setTracking(false)
-            Toast.makeText(context, "开启失败：${error.message}", Toast.LENGTH_LONG).show()
-        }
-    }
-
-    fun stopTripTracking() {
-        context.stopService(Intent(context, TripTrackingService::class.java))
-        controller.setTracking(false)
-    }
 
     val notificationLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -382,16 +398,8 @@ fun YingBianRoot() {
         // 打开就把天气/收口查一遍，不用等第一轮 60 秒巡检
         controller.runPatrol()
 
-        // 上次开着“行程中检测”，这次打开 App 继续跑
-        if (settings.trackingEnabled && locationHelper.hasPermission()) {
-            runCatching {
-                ContextCompat.startForegroundService(
-                    context,
-                    Intent(context, TripTrackingService::class.java),
-                )
-                controller.setTracking(true)
-            }
-        }
+        // 打开 App 就自动开始检测（用户主动停过才不启动）
+        ensureTripTracking()
 
         // 启动自愈：连不上就自己找后端（校园网 / 热点 / 任何 Wi-Fi 都试）
         if (!settings.useMock && controller.error != null) {
@@ -414,7 +422,10 @@ fun YingBianRoot() {
     // 前台自动感知：后台服务没开时，App 在前台就每分钟看一次。
     // 开启“行程中检测”后交给前台服务，避免重复请求。
     LaunchedEffect(foreground) {
-        if (foreground) controller.syncTracking(settings.trackingEnabled)
+        if (foreground) {
+            controller.syncTracking(settings.trackingEnabled)
+            ensureTripTracking()
+        }
     }
     LaunchedEffect(repoVersion, foreground) {
         if (!foreground) return@LaunchedEffect
@@ -657,6 +668,7 @@ fun YingBianRoot() {
                                 arrivedNodeIds = controller.arrivedNodeIds,
                                 arrivalBusyNodeId = controller.arrivalBusyNodeId,
                                 locateHint = controller.locateHint,
+                                lastAutoCheck = controller.lastAutoCheck,
                                 onOpenHintFix = { controller.openLocateHintFix() },
                                 trackingOn = controller.trackingOn,
                                 locationReady = locationHelper.hasPermission(),

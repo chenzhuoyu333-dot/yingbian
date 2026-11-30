@@ -51,6 +51,11 @@ class ApiSettings(context: Context) {
         get() = prefs.getBoolean(KEY_TRACKING, false)
         set(value) = prefs.edit().putBoolean(KEY_TRACKING, value).apply()
 
+    /** 用户主动点过“停止检测”才记下；否则每次打开 App 都自动在后台查。 */
+    var trackingStoppedByUser: Boolean
+        get() = prefs.getBoolean(KEY_TRACKING_STOPPED, false)
+        set(value) = prefs.edit().putBoolean(KEY_TRACKING_STOPPED, value).apply()
+
     /** 本机已确认到达的节点；只存在本机，不上传，也不等于“锁定”。 */
     fun arrivedNodes(planId: String): Set<String> {
         if (planId.isBlank()) return emptySet()
@@ -147,6 +152,7 @@ class ApiSettings(context: Context) {
         const val KEY_MEMBER_NAME = "member_name"
         const val KEY_LAST_PLAN = "last_plan_id"
         const val KEY_TRACKING = "trip_tracking"
+        const val KEY_TRACKING_STOPPED = "trip_tracking_stopped"
         const val KEY_ARRIVED = "arrived_nodes_"
         const val KEY_LOC_NOTICES = "loc_notices_"
     }

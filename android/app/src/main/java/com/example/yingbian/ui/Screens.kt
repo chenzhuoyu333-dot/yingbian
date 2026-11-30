@@ -97,6 +97,7 @@ fun PlanScreen(
     arrivedNodeIds: Set<String> = emptySet(),
     arrivalBusyNodeId: String? = null,
     locateHint: LocateResult? = null,
+    lastAutoCheck: String = "",
     onOpenHintFix: () -> Unit = {},
     trackingOn: Boolean = false,
     locationReady: Boolean = false,
@@ -156,6 +157,7 @@ fun PlanScreen(
                 trackingOn = trackingOn,
                 locateLoading = locateLoading,
                 hint = locateHint,
+                lastCheck = lastAutoCheck,
                 onCheckNow = {
                     locatePanelOpen = false
                     onLocate()
@@ -635,6 +637,7 @@ private fun LocatePanel(
     trackingOn: Boolean,
     locateLoading: Boolean,
     hint: LocateResult?,
+    lastCheck: String,
     onCheckNow: () -> Unit,
     onToggleTracking: (Boolean) -> Unit,
     onManualCheckin: () -> Unit,
@@ -646,16 +649,21 @@ private fun LocatePanel(
         text = {
             Column {
                 Text(
-                    "有定位权限时，每 60 秒看一次位置：到目标点 250 米内，行程卡片会提示你勾选确认；落后 10 分钟以上，卡片会提示怎么改。",
+                    "授权定位后，App 每 60 秒自动查一次，不用再点开关：" +
+                        "到站点 400 米内会弹窗让你确认打卡；落后 10 分钟以上会提示怎么改。",
                     fontSize = 12.sp,
                     color = Muted,
                 )
+                if (lastCheck.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text("上次自动检查：$lastCheck", fontSize = 11.sp, color = Ink)
+                }
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("行程中后台检测", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+                        Text("一直自动检测", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Ink)
                         Text(
-                            "开启后状态栏会有一条常驻通知；App 切到后台也会继续判断。",
+                            "默认常开：打开 App 就恢复，状态栏有一条常驻通知；关掉才不再检测。",
                             fontSize = 10.sp,
                             color = Muted,
                         )
