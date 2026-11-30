@@ -25,6 +25,26 @@ python -m yingbian check
 python -m yingbian case T1 --repair --scheme B
 ```
 
+## 黑屏 / 锁屏时保持后端运行
+
+先说结论：**黑屏、锁屏本身不会停后端；真正会停的是电脑“睡眠 / 休眠”。**
+
+1. 用「后台启动后端.bat」启动（不是「启动后端.bat」）。
+   服务在后台跑，那个窗口会自己关掉；黑屏、锁屏、关窗口都不影响。
+   日志：`logs\backend.out.log`、`logs\backend.err.log`；进程号：`logs\backend.pid`。
+2. 要停就双击「停止后端.bat」。
+3. 电源设置（只做一次）：设置 → 系统 → 电源和电池 → 屏幕和睡眠
+   - 睡眠：接电源时改成「从不」
+   - 笔记本「合上盖子时」：不采取任何操作
+
+   ```powershell
+   powercfg /change standby-timeout-ac 0
+   powercfg /change hibernate-timeout-ac 0
+   ```
+4. 几个注意点
+   - 电池模式下仍会在 1 小时后睡眠（省电）；要长时间跑就插着电。
+   - 换 Wi-Fi / 热点后局域网 IP 会变，App 里要重填地址或点「自动寻找服务器」。
+   - 判断服务是否还活着：`netstat -ano | findstr :8000`，有 `LISTENING` 就是在跑。
 ## W1 怎么验收
 
 W1 是服务端的算法，没有自己的界面。验收分两层：
