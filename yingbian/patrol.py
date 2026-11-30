@@ -145,7 +145,7 @@ def _check_closing(plan: Plan, now: int) -> list[dict]:
 
 
 ARRIVE_RADIUS_M = 150     # 进入这个范围就算"到了"
-LATE_START_MIN = 10       # 计划开始时间过 10 分钟还没勾选，就认为没按时到
+LATE_START_MIN = 0        # 计划开始时间一到还没打卡，就提醒；不再留 10 分钟宽限
 
 
 def _today_nodes(plan: Plan, today: str | None) -> list[Node]:
@@ -236,7 +236,10 @@ def _check_late_start(
             kind="late_start",
             title=f"「{node.title}」还没到（原定 {format_time(node.start)}）",
             detail=(
-                f"现在已经过了 {late_min} 分钟。到了就勾一下；"
+                f"计划 {format_time(node.start)} 开始，现在还没看到你打卡。到了就勾一下；"
+                "来不及的话我可以给两套改法"
+                if late_min <= 1
+                else f"现在已经过了 {late_min} 分钟。到了就勾一下；"
                 "来不及的话我可以给两套改法"
             ),
             node_id=node.id,
