@@ -211,6 +211,9 @@ def _check_late_start(
     for node in _today_nodes(plan, today):
         if node.id in arrived:
             continue
+        # 只提醒"真正要去的地方"：交通段、集合点、住宿占位都不是
+        if not node.poi or node.type not in {"place", "reservation"}:
+            continue
         if now >= node.start + LATE_START_MIN:
             overdue.append((now - node.start, node))
     if not overdue:
