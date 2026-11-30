@@ -677,6 +677,8 @@ def get_patrol(
     now: str = Query(default=""),
     lat: float | None = Query(default=None),
     lng: float | None = Query(default=None),
+    arrived: str = Query(default=""),
+    today: str = Query(default=""),
 ):
     """主动巡检：不等用户开口，先发现"该改计划了"。
 
@@ -700,7 +702,14 @@ def get_patrol(
         now_minutes = stamp.hour * 60 + stamp.minute
 
     try:
-        result = run_patrol(plan, now_minutes, lat, lng)
+        result = run_patrol(
+        plan,
+        now_minutes,
+        lat,
+        lng,
+        arrived=[x for x in (arrived or "").split(",") if x.strip()],
+        today=today or datetime.now().strftime("%Y-%m-%d"),
+    )
     except Exception as exc:
         return _error("PATROL_FAILED", str(exc))
     return _ok(result)

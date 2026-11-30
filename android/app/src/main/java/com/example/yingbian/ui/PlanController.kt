@@ -406,6 +406,12 @@ class PlanController(
      * 勾选“到了”：按当前时间自动算晚了几分钟，不需要用户再填。
      * 准时就直接打勾；晚到才把方案弹出来让用户选。
      */
+    suspend fun arriveAt(nodeId: String) {
+        if (nodeId.isBlank()) return
+        if (arrivedNodeIds.contains(nodeId)) return
+        toggleArrival(nodeId)
+    }
+
     suspend fun toggleArrival(nodeId: String) {
         val current = plan ?: return
         val node = current.node(nodeId) ?: return
@@ -466,7 +472,7 @@ class PlanController(
      */
     suspend fun runPatrol() {
         if (plan == null) return
-        runCatching { repo.patrol() }
+        runCatching { repo.patrol(arrived = arrivedNodeIds.toList()) }
             .onSuccess { result ->
                 val changed = result.summary != patrolResult?.summary
                 patrolResult = result

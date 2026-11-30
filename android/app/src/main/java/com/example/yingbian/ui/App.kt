@@ -119,6 +119,20 @@ fun YingBianRoot() {
     var voteOpen by remember { mutableStateOf(false) }
     var activityOpen by remember { mutableStateOf(false) }
     var patrolOpen by remember { mutableStateOf(false) }
+    // 到站 / 没按时到：巡检一发现就自动弹，不要求用户先手动点"到了"
+    var autoPatrolKey by remember { mutableStateOf("") }
+    LaunchedEffect(controller.patrolResult) {
+        val result = controller.patrolResult ?: return@LaunchedEffect
+        if (controller.patrolDismissed) return@LaunchedEffect
+        val urgent = result.alerts.firstOrNull {
+            it.kind == "arrived" || it.kind == "late_start"
+        } ?: return@LaunchedEffect
+        val key = urgent.kind + "|" + urgent.nodeId + "|" + urgent.title
+        if (key != autoPatrolKey) {
+            autoPatrolKey = key
+            patrolOpen = true
+        }
+    }
     // 住宿按“每晚一个节点”编辑；这里只记当前点开的那一晚
     var lodgingNodeId by remember { mutableStateOf<String?>(null) }
     var stayNode by remember { mutableStateOf<PlanNode?>(null) }
@@ -144,6 +158,14 @@ fun YingBianRoot() {
                 "weather" -> controller.simulateRain()
                 // 来不及了 / 落后：按该节点报一个延后事件，让引擎算方案
                 "closing", "behind" -> {
+                    controller.reportDelay(alert.nodeId, 30)
+                }
+                // 已经到站：勾选到达，并顺带看有没有影响
+                "arrived" -> {
+                    controller.arriveAt(alert.nodeId)
+                }
+                // 没按时到：按"晚到 30 分钟"算影响，直接给两套改法
+                "late_start" -> {
                     controller.reportDelay(alert.nodeId, 30)
                 }
                 else -> Unit

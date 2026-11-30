@@ -143,14 +143,108 @@ def _check_closing(plan: Plan, now: int) -> list[dict]:
     return alerts
 
 
+
+ARRIVE_RADIUS_M = 150     # 进入这个范围就算"到了"
+LATE_START_MIN = 10       # 计划开始时间过 10 分钟还没勾选，就认为没按时到
+
+
+def _today_nodes(plan: Plan, today: str | None) -> list[Node]:
+    """只关心"今天"的站点：跨天行程里把昨天的站拿来提醒就是打扰。"""
+    nodes = [n for n in plan.nodes if not n.dropped and not n.overnight]
+    if not today:
+        return nodes
+    return [n for n in nodes if (n.date or plan.date) == today]
+
+
+def _check_arrived_near(
+    plan: Plan,
+    now: int,
+    lat: float | None,
+    lng: float | None,
+    arrived: set[str],
+    today: str | None,
+) -> list[dict]:
+    """人已经到了某站附近，就主动确认 —— 不让用户自己点。"""
+    if lat is None or lng is None:
+        return []
+    from .poi import distance_m
+
+    best: tuple[float, Node] | None = None
+    for node in _today_nodes(plan, today):
+        point = _point(node)
+        if point is None or node.id in arrived:
+            continue
+        # 只用坐标算距离，不需要构造 Poi
+        from math import asin, cos, radians, sin, sqrt
+
+        node_lat, node_lng = point
+        dlat = radians(node_lat - lat)
+        dlng = radians(node_lng - lng)
+        h = sin(dlat / 2) ** 2 + cos(radians(lat)) * cos(radians(node_lat)) * sin(dlng / 2) ** 2
+        meters = 2 * 6371000.0 * asin(sqrt(h))
+        if meters <= ARRIVE_RADIUS_M and (best is None or meters < best[0]):
+            best = (meters, node)
+
+    if best is None:
+        return []
+    meters, node = best
+    return [
+        _alert(
+            kind="arrived",
+            title=f"你已到「{node.title}」",
+            detail=f"定位显示你在这附近（约 {round(meters)} 米），确认一下到达？",
+            node_id=node.id,
+            severity="info",
+            action="确认到达",
+        )
+    ]
+
+
+def _check_late_start(
+    plan: Plan,
+    now: int,
+    arrived: set[str],
+    today: str | None,
+) -> list[dict]:
+    """没按时到：计划开始时间过了还没勾选到达。不需要定位也能判断。"""
+    overdue: list[tuple[int, Node]] = []
+    for node in _today_nodes(plan, today):
+        if node.id in arrived:
+            continue
+        if now >= node.start + LATE_START_MIN:
+            overdue.append((now - node.start, node))
+    if not overdue:
+        return []
+    overdue.sort(key=lambda item: item[0])
+    late_min, node = overdue[0]
+    return [
+        _alert(
+            kind="late_start",
+            title=f"「{node.title}」还没到（原定 {format_time(node.start)}）",
+            detail=(
+                f"现在已经过了 {late_min} 分钟。到了就勾一下；"
+                "来不及的话我可以给两套改法"
+            ),
+            node_id=node.id,
+            severity="urgent" if late_min >= 30 else "warn",
+            action="看看怎么改",
+        )
+    ]
+
+
 def patrol(
     plan: Plan,
     now_minutes: int,
     lat: float | None = None,
     lng: float | None = None,
+    arrived: list[str] | None = None,
+    today: str | None = None,
 ) -> dict[str, Any]:
     """跑一遍巡检，返回"要不要打扰用户"以及为什么。"""
+    done = {str(x) for x in (arrived or []) if str(x).strip()}
     alerts: list[dict] = []
+    alerts.extend(_check_arrived_near(plan, now_minutes, lat, lng, done, today))
+    alerts.extend(_check_late_start(plan, now_minutes, done, today))
     alerts.extend(_check_behind(plan, now_minutes, lat, lng))
     alerts.extend(_check_closing(plan, now_minutes))
     alerts.extend(_check_weather(plan))

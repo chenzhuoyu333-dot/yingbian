@@ -88,7 +88,12 @@ interface PlanRepository {
     suspend fun regions(): List<Province>
 
     /** 主动巡检：不等用户点，先发现该改计划了 */
-    suspend fun patrol(now: String? = null, lat: Double? = null, lng: Double? = null): PatrolResult
+    suspend fun patrol(
+        now: String? = null,
+        lat: Double? = null,
+        lng: Double? = null,
+        arrived: List<String> = emptyList(),
+    ): PatrolResult
 
     /**
      * 按当前位置判断是否落后于计划。
@@ -409,7 +414,12 @@ class MockPlanRepository(private val context: Context) : PlanRepository {
 
     override suspend fun regions(): List<Province> = emptyList()
 
-    override suspend fun patrol(now: String?, lat: Double?, lng: Double?): PatrolResult {
+    override suspend fun patrol(
+        now: String?,
+        lat: Double?,
+        lng: Double?,
+        arrived: List<String>,
+    ): PatrolResult {
         // 离线也能演"管家主动提醒"：用内置计划的收口点算一条，
         // 文案里标"演示"，不冒充真实定位与真实天气
         val plan = current ?: loadPlan()
@@ -827,14 +837,29 @@ class RemotePlanRepository(
     override suspend fun regions(): List<Province> =
         PlanJson.parseRegions(request("GET", "/api/regions"))
 
-    override suspend fun patrol(now: String?, lat: Double?, lng: Double?): PatrolResult {
+    override suspend fun patrol(
+        now: String?,
+        lat: Double?,
+        lng: Double?,
+        arrived: List<String>,
+    ): PatrolResult {
         val query = buildString {
             append("/api/plan/").append(planId).append("/patrol?")
             if (!now.isNullOrBlank()) append("now=").append(now).append("&")
-            if (lat != null && lng != null) append("lat=").append(lat).append("&lng=").append(lng)
+            if (lat != null && lng != null) {
+                append("lat=").append(lat).append("&lng=").append(lng).append("&")
+            }
+            // 把本机已勾选的站带上：已经到过的站不该再提醒
+            if (arrived.isNotEmpty()) {
+                append("arrived=").append(arrived.joinToString(",")).append("&")
+            }
+            append("today=").append(currentDayIso())
         }
         return PlanJson.parsePatrol(request("GET", query.trimEnd('&', '?')))
     }
+
+    private fun currentDayIso(): String =
+        java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
 
     override suspend fun locate(lat: Double, lng: Double, now: String?): LocateResult {
         val body = JSONObject()
