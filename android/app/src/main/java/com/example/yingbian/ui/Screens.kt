@@ -1893,6 +1893,36 @@ fun AutoLocateDialog(
     )
 }
 
+/** 自动检测到站后的确认弹窗：不用点定位，确认后才算打卡。 */
+@Composable
+fun AutoArriveDialog(
+    result: LocateResult,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("到了「${result.atNodeTitle}」") },
+        text = {
+            Column {
+                Text(
+                    "定位显示你在目标点 ${result.atDistanceM} 米内，现在打卡吗？",
+                    fontSize = 13.sp,
+                    color = Ink,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "每 60 秒自动查一次位置，不用点“定位”。这条记录会放进「提醒」。",
+                    fontSize = 11.sp,
+                    color = Muted,
+                )
+            }
+        },
+        confirmButton = { Button(onClick = onConfirm) { Text("确认打卡") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("先不管") } },
+    )
+}
+
 @Composable
 fun LodgingDialog(
     initial: String,

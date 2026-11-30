@@ -133,6 +133,8 @@ fun YingBianRoot() {
     var addNodeError by remember { mutableStateOf<String?>(null) }
     var addNodeBusy by remember { mutableStateOf(false) }
     var findHint by remember { mutableStateOf("") }
+    // 到站自动打卡：本次启动只自动申请一次定位权限，避免反复弹窗
+    var askedArrivalPermission by remember { mutableStateOf(false) }
 
     /** 把一条管家提醒映射成既有的变化处理流程 */
     fun handlePatrolAlert(alert: PatrolAlert) {
@@ -225,6 +227,17 @@ fun YingBianRoot() {
         }
     }
 
+    val arrivalPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { grants ->
+        if (grants.values.any { it }) {
+            scope.launch {
+                val point = withContext(Dispatchers.IO) { locationHelper.currentLocation() }
+                if (point != null) controller.autoLocate(point.first, point.second)
+            }
+        }
+    }
+
     val locateLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { grants ->
@@ -246,6 +259,20 @@ fun YingBianRoot() {
                 ),
             )
         }
+    }
+
+    // 打开真实行程且还没给定位权限时，自动申请一次；授权后马上检测是否已到
+    LaunchedEffect(controller.screen, controller.plan?.planId) {
+        if (askedArrivalPermission) return@LaunchedEffect
+        if (controller.screen != AppScreen.Plan || controller.plan == null) return@LaunchedEffect
+        if (locationHelper.hasPermission()) return@LaunchedEffect
+        askedArrivalPermission = true
+        arrivalPermissionLauncher.launch(
+            arrayOf(
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION,
+            ),
+        )
     }
 
     /** 行程中后台检测：前台服务 + 常驻通知，每 60 秒看一次位置。 */
@@ -370,12 +397,14 @@ fun YingBianRoot() {
     LaunchedEffect(repoVersion, foreground) {
         if (!foreground) return@LaunchedEffect
         while (true) {
+            // 进页面先立刻查一次，之后每 60 秒一次：到站不用再手动点“定位”
+            if (controller.plan != null && !controller.loading && !controller.trackingOn &&
+                locationHelper.hasPermission()
+            ) {
+                val point = withContext(Dispatchers.IO) { locationHelper.currentLocation(5_000) }
+                if (point != null) controller.autoLocate(point.first, point.second)
+            }
             delay(60_000)
-            if (controller.plan == null || controller.loading) continue
-            if (controller.trackingOn) continue
-            if (!locationHelper.hasPermission()) continue
-            val point = withContext(Dispatchers.IO) { locationHelper.currentLocation(5_000) } ?: continue
-            controller.autoLocate(point.first, point.second)
         }
     }
 
@@ -780,6 +809,14 @@ fun YingBianRoot() {
             message = message,
             onUnlock = { scope.launch { controller.unlockAndRepair() } },
             onKeep = { controller.dismissBlocked() },
+        )
+    }
+
+    controller.autoArrived?.let { result ->
+        AutoArriveDialog(
+            result = result,
+            onConfirm = { scope.launch { controller.confirmAutoArrive() } },
+            onDismiss = { controller.dismissAutoArrive() },
         )
     }
 

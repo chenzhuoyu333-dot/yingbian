@@ -73,7 +73,7 @@ class TripTrackingService : Service() {
         if (key == lastAlertKey) return
         lastAlertKey = key
         val text = if (result.arrived) {
-            "已到「${result.atNodeTitle}」 · 打开应变勾选确认"
+            "已到「${result.atNodeTitle}」 · 回到应变自动打卡"
         } else {
             "落后约 ${result.driftMinutes} 分钟 · 打开看看怎么改"
         }

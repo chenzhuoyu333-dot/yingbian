@@ -172,6 +172,9 @@ class PlanController(
     var locateHint by mutableStateOf<LocateResult?>(null)
         private set
     private var locateHintKey: String = ""
+    /** 自动到站打卡后的弹窗：告诉用户已打卡，并允许撤销 */
+    var autoArrived by mutableStateOf<LocateResult?>(null)
+        private set
     /** 本机勾选“已到达”的节点（和“锁定”不是一回事） */
     private var arrivedRevision by mutableStateOf(0)
     val arrivedNodeIds: Set<String>
@@ -306,10 +309,60 @@ class PlanController(
         locateHint = result
         if (key == locateHintKey) return
         locateHintKey = key
-        record(
-            if (result.arrived) "定位到「${result.atNodeTitle}」，等你确认到达"
-            else "定位发现落后 ${result.driftMinutes} 分钟"
+        if (result.arrived) {
+            promptArrival(result)
+            return
+        }
+        record("定位发现落后 ${result.driftMinutes} 分钟")
+    }
+
+    /**
+     * 到站只弹窗，不替用户做决定。
+     * 同一次到站只弹一次；同时往「提醒」里记一条，App 重启后仍能查到。
+     */
+    private fun promptArrival(result: LocateResult) {
+        val current = plan ?: return
+        val nodeId = result.atNodeId
+        if (nodeId.isBlank() || arrivedNodeIds.contains(nodeId)) return
+        val node = current.node(nodeId) ?: return
+        if (node.overnight) return
+        val at = SimpleDateFormat("HH:mm", Locale.CHINA).format(Date())
+        val text = "$at 到了「${node.displayTitle}」，等你确认打卡"
+        settings?.upsertLocationNotice(
+            planId = current.planId,
+            id = "arrive:$nodeId",
+            title = "到站提醒",
+            text = text,
         )
+        upsertNoticeRow("arrive:$nodeId", "到站提醒", text)
+        autoArrived = result
+    }
+
+    /** 弹窗里点「确认打卡」：复用勾选到达（算晚到、需要时给方案）。 */
+    suspend fun confirmAutoArrive() {
+        val result = autoArrived ?: return
+        autoArrived = null
+        val nodeId = result.atNodeId
+        val current = plan
+        val node = current?.node(nodeId)
+        val at = SimpleDateFormat("HH:mm", Locale.CHINA).format(Date())
+        val minutes = if (node != null && current != null) lateMinutesFor(node, current) else 0
+        toggleArrival(nodeId)
+        val text = "$at 已确认到达「${node?.displayTitle ?: result.atNodeTitle}」" +
+            if (minutes > 0) "（晚到 $minutes 分钟）" else ""
+        settings?.upsertLocationNotice(
+            planId = current?.planId.orEmpty(),
+            id = "arrive:$nodeId",
+            title = "到站提醒",
+            text = text,
+        )
+        upsertNoticeRow("arrive:$nodeId", "到站提醒", text)
+        locateHint = null
+        locateHintKey = ""
+    }
+
+    fun dismissAutoArrive() {
+        autoArrived = null
     }
 
     private fun resetAutoLocatePrompt() {
@@ -343,9 +396,10 @@ class PlanController(
     }
 
     /** 后台服务每 60 秒推来的结果，和前台自动检测走同一条展示逻辑 */
-    fun applyBackgroundLocate(result: LocateResult) {
+    suspend fun applyBackgroundLocate(result: LocateResult) {
         if (!result.arrived && !result.isBehind) return
         locateHint = result
+        if (result.arrived) promptArrival(result)
     }
 
     /**
@@ -553,7 +607,7 @@ class PlanController(
             impact = null
             schemes = emptyList()
             selectedSchemeId = null
-            notifications = emptyList()
+            notifications = loadLocationNotices()
             notificationSelection = emptySet()
             todos = emptyList()
             todoDone = emptySet()
@@ -644,7 +698,7 @@ class PlanController(
             impact = null
             schemes = emptyList()
             selectedSchemeId = null
-            notifications = emptyList()
+            notifications = loadLocationNotices()
             todos = emptyList()
             screen = AppScreen.Plan
             weather = runCatching { repo.planWeather() }.getOrNull()
@@ -1399,6 +1453,29 @@ class PlanController(
                 script = "我们行程有调整：$detail。和你说一声，别白跑一趟。",
             )
         )
+    }
+
+    /** 同一条到站记录就地更新：待确认 → 已确认，不会多出一行。 */
+    private fun upsertNoticeRow(id: String, title: String, text: String) {
+        notifications = (
+            listOf(NotificationRow(id, title, text, "info", memberName, "arrival")) +
+                notifications.filterNot { it.id == id }
+            ).take(30)
+    }
+
+    /** 把本地保存的到站记录读回提醒列表（新的在上面）。 */
+    private fun loadLocationNotices(): List<NotificationRow> {
+        val planId = plan?.planId.orEmpty()
+        return settings?.locationNotices(planId).orEmpty().map { item ->
+            NotificationRow(
+                id = item.id,
+                title = item.title,
+                text = item.text,
+                level = "info",
+                person = memberName,
+                kind = "arrival",
+            )
+        }
     }
 
     /** 提醒收件箱：后来的在上面，同一条不重复塞。 */

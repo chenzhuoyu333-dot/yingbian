@@ -72,6 +72,39 @@ class ApiSettings(context: Context) {
         prefs.edit().putString(KEY_ARRIVED + planId, left.joinToString("|")).apply()
     }
 
+    /** 到站提醒记录：按行程存，最多 30 条，新的在前。 */
+    fun locationNotices(planId: String): List<LocationNotice> {
+        if (planId.isBlank()) return emptyList()
+        return prefs.getString(KEY_LOC_NOTICES + planId, "").orEmpty()
+            .split("\n")
+            .filter { it.isNotBlank() }
+            .mapNotNull { line ->
+                runCatching {
+                    val obj = JSONObject(line)
+                    LocationNotice(
+                        id = obj.optString("id"),
+                        title = obj.optString("title"),
+                        text = obj.optString("text"),
+                    )
+                }.getOrNull()
+            }
+    }
+
+    /** 同 id 覆盖，保证「待确认」变成「已确认」时不会多出一条。 */
+    fun upsertLocationNotice(planId: String, id: String, title: String, text: String) {
+        if (planId.isBlank() || id.isBlank()) return
+        val merged = listOf(LocationNotice(id, title, text)) +
+            locationNotices(planId).filterNot { it.id == id }.take(29)
+        val raw = merged.joinToString("\n") {
+            JSONObject()
+                .put("id", it.id)
+                .put("title", it.title)
+                .put("text", it.text)
+                .toString()
+        }
+        prefs.edit().putString(KEY_LOC_NOTICES + planId, raw).apply()
+    }
+
     val hasCustomBase: Boolean
         get() = prefs.getString(KEY_BASE, null) != null
 
@@ -115,8 +148,16 @@ class ApiSettings(context: Context) {
         const val KEY_LAST_PLAN = "last_plan_id"
         const val KEY_TRACKING = "trip_tracking"
         const val KEY_ARRIVED = "arrived_nodes_"
+        const val KEY_LOC_NOTICES = "loc_notices_"
     }
 }
+
+/** 一条到站提醒记录；存本机，重启 App 后仍能在「提醒」页查到。 */
+data class LocationNotice(
+    val id: String,
+    val title: String,
+    val text: String,
+)
 
 /** Returns a human readable result, e.g. "通 · 周六古镇一日游（12 个节点）". */
 suspend fun verifyConnection(base: String): String = withContext(Dispatchers.IO) {
