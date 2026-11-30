@@ -846,10 +846,22 @@ class PlanController(
         loading = true
         error = null
         try {
-            val result = repo.removeNode(nodeId)
+            val result = runCatching { repo.removeNode(nodeId) }
+                .getOrElse { failure ->
+                    // 版本冲突：客户端拿的 expectedVersion 旧了。
+                    // 这不是"删除失败"，刷新一次再删就好 —— 不能让用户看到红字却什么也没发生。
+                    val message = failure.message.orEmpty()
+                    if (message.contains("已被改过") || message.contains("VERSION_CONFLICT")) {
+                        repo.openPlan(base.planId)
+                        repo.removeNode(nodeId)
+                    } else {
+                        throw failure
+                    }
+                }
             plan = result.plan
             todayEmpty = false
             record("删掉了「" + title + "」")
+            generateNote = "已删掉「" + title + "」，后面的站点已前移"
             notifications = emptyList()
             todos = emptyList()
             todoDone = emptySet()

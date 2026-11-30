@@ -841,13 +841,14 @@ fun YingBianRoot() {
             onDismiss = { stayNode = null },
             // 之前漏传 onDelete，按钮走的是默认空实现 —— 点了没反应
             onDelete = {
-                stayNode = null
                 scope.launch {
                     controller.removeNodeAt(node.id)
                     val err = controller.error
                     if (err != null) {
+                        // 失败时保留弹窗：让用户看到原因（版本冲突会自动重试一次）
                         Toast.makeText(context, err, Toast.LENGTH_LONG).show()
                     } else {
+                        stayNode = null
                         controller.generateNote?.let {
                             Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
                             controller.clearGenerateNote()
