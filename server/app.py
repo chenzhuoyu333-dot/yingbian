@@ -1073,7 +1073,13 @@ def _refresh_generation_warnings(plan: Plan) -> None:
     if not isinstance(generation, dict):
         return
     warnings = [str(w) for w in (generation.get("warnings") or [])]
-    stops = [n for n in plan.nodes if n.poi and not n.overnight]
+    # 集合/出发节点也带坐标（用来判断到站），但它不是"景点"，
+    # 不能算进"排到几个地点"里。
+    stops = [
+        n
+        for n in plan.nodes
+        if n.poi and not n.overnight and not n.id.endswith("_meet")
+    ]
     stop_count = len(stops)
 
     # 数量型：只留仍然成立的

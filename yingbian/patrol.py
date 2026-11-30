@@ -145,7 +145,15 @@ def _check_closing(plan: Plan, now: int) -> list[dict]:
 
 
 ARRIVE_RADIUS_M = 150     # 进入这个范围就算"到了"
+# 集合点常常是一个大校区/大景区的地名，坐标只是其中一个点；
+# 判定半径放得比普通景点宽，否则人站在校园另一头永远不算"到"。
+MEET_ARRIVE_RADIUS_M = 800
 LATE_START_MIN = 0        # 计划开始时间一到还没打卡，就提醒；不再留 10 分钟宽限
+
+
+def _is_meet(node: Node) -> bool:
+    """集合/出发节点：只用来判断"人到了没有"，不参与迟到催促。"""
+    return node.id.endswith("_meet")
 
 
 def _today_nodes(plan: Plan, today: str | None) -> list[Node]:
@@ -184,7 +192,8 @@ def _check_arrived_near(
         dlng = radians(node_lng - lng)
         h = sin(dlat / 2) ** 2 + cos(radians(lat)) * cos(radians(node_lat)) * sin(dlng / 2) ** 2
         meters = 2 * 6371000.0 * asin(sqrt(h))
-        if meters <= ARRIVE_RADIUS_M and (best is None or meters < best[0]):
+        radius = MEET_ARRIVE_RADIUS_M if _is_meet(node) else ARRIVE_RADIUS_M
+        if meters <= radius and (best is None or meters < best[0]):
             best = (meters, node)
 
     if best is None:
@@ -223,6 +232,8 @@ def _check_late_start(
         if node.id in arrived:
             continue
         # 只提醒"真正要去的地方"：交通段、集合点、住宿占位都不是
+        if _is_meet(node):
+            continue
         if not node.poi or node.type not in {"place", "reservation"}:
             continue
         if now >= node.start + LATE_START_MIN:

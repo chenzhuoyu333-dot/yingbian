@@ -983,9 +983,28 @@ def generate(prefs: Preferences) -> dict:
             meet_place = last_night.name
             meet_note = "从昨晚的住宿出发"
         else:
-            meet_label = f"{prefs.city}出发（第 {day} 天）"
-            meet_place = ""
+            # 没定住宿时是从上一站/市区中心出发的；标题直接写真实出发点，
+            # 到站弹窗才能说清"你到了哪"，而不是笼统一句"广州市出发"。
+            meet_label = f"{day_origin.name or prefs.city}出发（第 {day} 天）"
+            meet_place = day_origin.name or ""
             meet_note = "住宿待定，沿用上一站作为出发点"
+
+        # 集合点也必须带坐标。手机靠节点坐标判断"你已经到附近了"，
+        # 只写名字没有坐标的话，人站在集合点也永远弹不出到站提示。
+        meet_poi = (
+            {
+                "name": day_origin.name or meet_place,
+                "address": day_origin.address,
+                "category": day_origin.category,
+                "lat": round(day_origin.lat, 6),
+                "lng": round(day_origin.lng, 6),
+                "stayMin": 0,
+                "stayBasis": "集合/出发节点，不计停留",
+                "missing": [],
+            }
+            if day_origin.lat and day_origin.lng
+            else None
+        )
         nodes.append(
             {
                 "id": meet_id,
@@ -1001,6 +1020,7 @@ def generate(prefs: Preferences) -> dict:
                 "confidence": "medium",
                 "place": meet_place,
                 "date": day_date,
+                "poi": meet_poi,
             }
         )
 
@@ -1128,7 +1148,10 @@ def generate(prefs: Preferences) -> dict:
 
     stop_count = sum(
         1 for node in nodes
-        if node.get("poi") and not node.get("overnight")
+        if node.get("poi")
+        and not node.get("overnight")
+        # 集合点不是"景点"，不能算进"排到几个地点"，否则提示会虚高
+        and not str(node.get("id") or "").endswith("_meet")
     )
     if stop_count == 0:
         raise RuntimeError("没排到任何可执行的地点，换个兴趣词或放宽通勤上限再试")

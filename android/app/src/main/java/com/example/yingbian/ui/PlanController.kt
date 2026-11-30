@@ -399,9 +399,13 @@ class PlanController(
                 val nodeLng = node.lng ?: return@mapNotNull null
                 node to distanceM(lat, lng, nodeLat, nodeLng)
             }
-            .filter { it.second <= ARRIVE_RADIUS_M }
+            .filter { it.second <= arriveRadius(it.first) }
             .minByOrNull { it.second }
     }
+
+    /** 集合点常是一个大校区/大景区的地名，坐标只是其中一个点，半径放宽到 800 米。 */
+    private fun arriveRadius(node: com.example.yingbian.data.PlanNode): Int =
+        if (node.id.endsWith("_meet")) 800 else ARRIVE_RADIUS_M
 
     private fun distanceM(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Int {
         val r = 6371000.0

@@ -63,6 +63,23 @@ class PatrolTest(unittest.TestCase):
         kinds = [a["kind"] for a in result["alerts"]]
         self.assertNotIn("behind", kinds)
 
+    def test_meet_point_never_gets_late_nag(self):
+        """集合点只用来判断“到了没有”，不能因为它没打卡就一直催迟到。"""
+        plan = self.demo.clone()
+        plan.node("n_meet").poi = {"lat": 30.25, "lng": 120.15}
+        result = patrol(plan, at("10:30"))
+        ids = [a.get("nodeId") for a in result["alerts"]]
+        self.assertNotIn("n_meet", ids)
+
+    def test_arrival_at_meet_is_detected(self):
+        """站在集合点附近（800 米内）应该报“到了”。"""
+        plan = self.demo.clone()
+        plan.node("n_meet").poi = {"lat": 30.25, "lng": 120.15}
+        result = patrol(plan, at("09:25"), lat=30.2502, lng=120.1502)
+        arrived = [a for a in result["alerts"] if a["kind"] == "arrived"]
+        self.assertTrue(arrived, result["alerts"])
+        self.assertEqual(arrived[0]["nodeId"], "n_meet")
+
 
 if __name__ == "__main__":
     unittest.main()

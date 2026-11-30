@@ -119,6 +119,17 @@ class MultiDayTest(unittest.TestCase):
         hotels = [n for n in plan["nodes"] if "hotel" in n["id"]]
         self.assertLessEqual(len(hotels), 13, "天数应被限制在 14 天以内（最多 13 晚住宿）")
 
+    def test_meet_nodes_carry_coordinates(self):
+        """集合点必须带坐标：手机靠它判断“人已经到集合点了”。"""
+        for days in (1, 2, 3):
+            plan = self._gen(days)
+            meets = [n for n in plan["nodes"] if n["id"].endswith("_meet")]
+            self.assertEqual(len(meets), days)
+            for meet in meets:
+                self.assertIsNotNone(meet.get("poi"), meet)
+                self.assertTrue(meet["poi"].get("lat"), meet)
+                self.assertTrue(meet["poi"].get("lng"), meet)
+
     def test_lodging_anchor_drives_next_day(self):
         """填了住哪儿：当晚回酒店，第二天从酒店出发，通勤按真实路径算。"""
         plan = generate(
