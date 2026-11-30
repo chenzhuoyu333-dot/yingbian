@@ -1048,8 +1048,46 @@ def post_apply(plan_id: str, body: dict = Body(...)):
     return _ok({"plan": new_plan.to_dict(), "version": new_plan.version})
 
 
+def _refresh_generation_warnings(plan: Plan) -> None:
+    """按当前节点重算"数量型"警告。
+
+    生成时的结论只对生成那一刻成立：用户加了站、删了站、定了住宿之后，
+    「只排到 1 个地点」「住宿未指定」这类话就可能变成错的。
+    与其让提示和行程打架，不如每次改动后按现状重写。
+    """
+    generation = getattr(plan, "generation", None)
+    if not isinstance(generation, dict):
+        return
+    warnings = [str(w) for w in (generation.get("warnings") or [])]
+    stops = [n for n in plan.nodes if n.poi and not n.overnight]
+    stop_count = len(stops)
+
+    # 数量型：只留仍然成立的
+    warnings = [w for w in warnings if not w.startswith("这次只排到")]
+    if stop_count < 3:
+        warnings.append(
+            f"这次只排到 {stop_count} 个地点：起点较远或时间太短。"
+            "计划仍然保留，不会因为点少而加载失败；可以晚点出发、放宽通勤或减少必去点"
+        )
+
+    # 住宿：现在有住宿了，就别再提"未指定"
+    has_lodging = any(
+        n.overnight and (n.place or "").strip() for n in plan.nodes
+    )
+    if has_lodging:
+        warnings = [w for w in warnings if not w.startswith("住宿未指定")]
+
+    generation["warnings"] = warnings
+    try:
+        plan.generation = generation
+    except Exception:
+        pass
+
+
 def _commit_plan(plan_id: str, new_plan: Plan, body: dict, activity: str) -> None:
     """保存一次用户可见的改动：版本栈 + 内存 + 落盘 + 协作记录。"""
+    # 先按当前节点重算"数量型"警告，别让旧结论挂在全新的行程上
+    _refresh_generation_warnings(new_plan)
     new_plan.version = len(VERSIONS[plan_id]) + 1
     PLANS[plan_id] = new_plan
     VERSIONS[plan_id].append(new_plan.clone())

@@ -111,9 +111,9 @@ def _stay_minutes(category: str, name: str, type_text: str) -> int:
     if category in ("food", "cafe", "shop"):
         return _STAY_MIN[category]
     text = f"{name} {type_text}"
-    # 不是游玩点（酒店/停车场/售票处）先排除，否则"长隆酒店"会被算成 4.5 小时
+    # 不是游玩点（酒店/停车场/售票处）：路过而已，留 15 分钟
     if _NOT_A_VISIT.search(text):
-        return 45
+        return 15
     # 街区/古镇类：高德常把"沙面"归成"其他"，但常识上要逛两小时
     if _STREET_LIKE.search(name):
         return 120
@@ -134,15 +134,17 @@ def recommended_stay(poi: "Poi") -> tuple[int, str]:
     只看名称和类型，不猜面积/门票。返回 (分钟, 理由文本)。
     """
     text = f"{poi.name} {poi.type_text}"
-    # 吃喝购物先按自己的档位算，别被"非游玩点"的排除词吃掉
+    # 吃喝购物先按自己的档位算（"餐厅""咖啡"也在排除词里，不能被它吃掉）
     if poi.category == "food":
         return _STAY_MIN["food"], "吃一顿约 1 小时"
     if poi.category == "cafe":
         return _STAY_MIN["cafe"], "坐一坐约 40 分钟"
     if poi.category == "shop":
         return _STAY_MIN["shop"], "逛店约 1 小时"
+    # 地铁站/停车场/售票处这类只是路过：不给"建议游玩时长"，
+    # 否则会出现"建议 45 分钟（顺路经过）→ 按建议排"这种荒唐提示
     if _NOT_A_VISIT.search(text):
-        return 45, "顺路经过，停一下即可"
+        return 0, "顺路经过，不用专门留时间"
     if _STREET_LIKE.search(poi.name):
         return 120, "街区/古镇边走边逛约 2 小时"
     if poi.category in ("sight", "indoor_sight"):
