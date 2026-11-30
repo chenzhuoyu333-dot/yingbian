@@ -2039,7 +2039,9 @@ fun StayDialog(
     // 后端允许 15–480 分钟（8 小时）；界面把范围说清楚，而不是让用户猜
     val tooSmall = current in 1..14
     val tooLarge = current > 480
-    val valid = current in 15..480 && startValid
+    // 集合点/交通段没有停留时长，只要开始时间合法就能保存
+    val editDuration = node.hasPoi
+    val valid = startValid && (!editDuration || current in 15..480)
     val newEnd = if (startTotal != null && current in 15..480) formatMinutes(startTotal + current) else null
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -2143,6 +2145,7 @@ fun StayDialog(
                 Text(
                     text = when {
                         !startValid -> "先把开始时间改成 HH:mm，比如 09:30"
+                        !editDuration -> "这一站没有停留时长，只改开始时间；后面同日站点会一起顺延"
                         tooSmall -> "至少 15 分钟"
                         tooLarge -> "最多 480 分钟（8 小时）"
                         newEnd != null -> "改完这一站 ${formatMinutes(startTotal!!)}–$newEnd（后面同日站点顺延）"
@@ -2160,6 +2163,7 @@ fun StayDialog(
         confirmButton = {
             TextButton(
                 onClick = { if (valid && startTotal != null) onSave(formatMinutes(startTotal), current) },
+
                 enabled = !busy && valid,
             ) { Text(if (busy) "保存中…" else "保存") }
         },

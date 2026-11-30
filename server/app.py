@@ -1146,9 +1146,14 @@ def post_node_stay(plan_id: str, node_id: str, body: dict = Body(...)):
     node = plan.find(node_id)
     if node is None:
         return _error("NOT_FOUND", "节点不存在", 404)
-    # 只有真实 POI 才能调停留：集合点、交通段、过夜占位都没有“游玩时长”概念。
-    if node.overnight or not node.poi or node.type not in {"place", "reservation"}:
-        return _error("BAD_NODE", "这一站不是可调整停留的景点/餐厅")
+    # 过夜占位的时间由行程推出，不能单改。
+    if node.overnight:
+        return _error("BAD_NODE", "住宿节点的时间由行程推出，改前面那站即可")
+    # 集合点/交通段没有"游玩时长"，但**可以改开始时间**（比如推迟出发）。
+    is_poi = bool(node.poi) and node.type in {"place", "reservation"}
+    wants_minutes = body.get("minutes") not in (None, "")
+    if not is_poi and wants_minutes:
+        return _error("BAD_NODE", "这一站没有停留时长，只能改开始时间")
     try:
         minutes = int(body.get("minutes", node.duration))
     except (TypeError, ValueError):

@@ -704,11 +704,10 @@ fun YingBianRoot() {
                                 voteOpen = controller.vote?.isOpen == true,
                                 onEditLodging = { node -> lodgingNodeId = node.id },
                                 onAdjustStay = { node ->
-                                    if (node.stayBasis.isNotBlank()) {
-                                        controller.clearError()
-                                        stayNode = node
-                                    }
-                                    else Toast.makeText(context, "这一站没有可调停留信息", Toast.LENGTH_SHORT).show()
+                                    // 任何非住宿节点都能点开：至少可以改开始时间
+                                    // （集合点/交通段没有停留时长，但没有"不能改时间"的理由）
+                                    controller.clearError()
+                                    stayNode = node
                                 },
                                 onApplyRecommended = { node ->
                                     val target = node.recommendedStayMin
@@ -907,7 +906,8 @@ fun YingBianRoot() {
             error = controller.error,
             onSave = { start, minutes ->
                 scope.launch {
-                    controller.updateStay(node.id, minutes, start)
+                    // 集合点/交通段没有停留时长：只传开始时间
+                    controller.updateStay(node.id, if (node.hasPoi) minutes else null, start)
                     if (controller.error == null) {
                         stayNode = null
                         controller.generateNote?.let {

@@ -1331,7 +1331,7 @@ class PlanController(
         }
     }
 
-    suspend fun updateStay(nodeId: String, minutes: Int, start: String? = null) {
+    suspend fun updateStay(nodeId: String, minutes: Int?, start: String? = null) {
         loading = true
         error = null
         try {
@@ -1339,8 +1339,11 @@ class PlanController(
             plan = repo.updateStay(nodeId, minutes, start)
             todayEmpty = false
             record(
-                if (start != null) "把「$title」改为 $start 开始、停留 $minutes 分钟"
-                else "把「$title」的停留改为 $minutes 分钟"
+                when {
+                    start != null && minutes != null -> "把「$title」改为 $start 开始、停留 $minutes 分钟"
+                    start != null -> "把「$title」改为 $start 出发"
+                    else -> "把「$title」的停留改为 $minutes 分钟"
+                }
             )
             generateNote = "时间已更新，同一天后面的站点已顺延"
         } catch (exception: Exception) {
