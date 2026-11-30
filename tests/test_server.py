@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from server import app as app_module
 from server.app import app
 from yingbian import load_plan
-from yingbian.models import parse_time
+from yingbian.models import format_time, parse_time
 from yingbian.repair import RepairResult
 
 
@@ -159,6 +159,44 @@ class ServerContractTest(unittest.TestCase):
         after = next(node for node in plan["nodes"] if node["id"] == "n_lunch")["start"]
         self.assertNotEqual(before, parse_time(after))
         self.assertEqual(body["data"]["version"], 2)
+
+    def test_start_change_shifts_later_nodes_same_day(self):
+        base = load_plan()
+        target = base.find("n_town")
+        target.poi = {"lat": 30.25, "lng": 120.15, "openTime": "08:00-22:00"}
+        target.date = base.date
+        app_module.PLANS = {base.plan_id: base.clone()}
+        app_module.VERSIONS = {base.plan_id: [base.clone()]}
+        next_before = base.find("n_lunch").start
+        new_start = target.start + 30
+        body = self.client.post(
+            f"/api/plan/{base.plan_id}/node/n_town/stay",
+            json={"start": format_time(new_start)},
+        ).json()
+        self.assertTrue(body["ok"])
+        plan = body["data"]["plan"]
+        self.assertEqual(
+            next(node for node in plan["nodes"] if node["id"] == "n_town")["start"],
+            format_time(new_start),
+        )
+        self.assertEqual(
+            next(node for node in plan["nodes"] if node["id"] == "n_lunch")["start"],
+            format_time(next_before + 30),
+        )
+
+    def test_start_change_cannot_overlap_previous_stop(self):
+        base = load_plan()
+        target = base.find("n_town")
+        target.poi = {"lat": 30.25, "lng": 120.15, "openTime": "08:00-22:00"}
+        target.date = base.date
+        app_module.PLANS = {base.plan_id: base.clone()}
+        app_module.VERSIONS = {base.plan_id: [base.clone()]}
+        body = self.client.post(
+            f"/api/plan/{base.plan_id}/node/n_town/stay",
+            json={"start": "09:00"},
+        ).json()
+        self.assertFalse(body["ok"])
+        self.assertEqual(body["error"]["code"], "TOO_EARLY")
 
     def test_blocked_t4(self):
         self.client.post(

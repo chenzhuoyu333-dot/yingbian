@@ -1930,32 +1930,70 @@ fun LodgingDialog(
 fun StayDialog(
     node: PlanNode,
     busy: Boolean,
-    onSave: (Int) -> Unit,
+    error: String? = null,
+    onSave: (String, Int) -> Unit,
     onDismiss: () -> Unit,
     onDelete: () -> Unit = {},
 ) {
     var minutes by remember { mutableStateOf(node.durationMin.toString()) }
+    var startText by remember { mutableStateOf(node.start) }
     val current = minutes.toIntOrNull() ?: 0
+    val startParts = startText.trim().split(":")
+    val startHour = startParts.getOrNull(0)?.toIntOrNull()
+    val startMinute = startParts.getOrNull(1)?.toIntOrNull()
+    val startValid = startParts.size == 2 &&
+        startHour != null && startHour in 0..23 &&
+        startMinute != null && startMinute in 0..59
+    val startTotal = if (startValid) startHour!! * 60 + startMinute!! else null
     // 后端允许 15–480 分钟（8 小时）；界面把范围说清楚，而不是让用户猜
     val tooSmall = current in 1..14
     val tooLarge = current > 480
-    val valid = current in 15..480
-    val newEnd = if (valid) {
-        formatMinutes(parseMinutes(node.start) + current)
-    } else {
-        null
-    }
+    val valid = current in 15..480 && startValid
+    val newEnd = if (startTotal != null && current in 15..480) formatMinutes(startTotal + current) else null
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("调整「${node.displayTitle}」停留") },
+        title = { Text("调整「${node.displayTitle}」时间") },
         text = {
             Column {
                 Text(
-                    "当前 ${node.durationMin} 分钟。改完同一天后面的站点会一起顺延。",
+                    "当前 ${node.start}–${node.end}。可以改开始时间和停留时长，同一天后面的站点会一起顺延。",
                     fontSize = 12.sp,
                     color = Muted,
                 )
                 Spacer(Modifier.height(10.dp))
+                Text("开始时间", fontSize = 12.sp, color = Muted)
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(
+                        onClick = {
+                            startText = formatMinutes((startTotal ?: parseMinutes(node.start)) - 15)
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                    ) { Text("−15", fontSize = 12.sp) }
+                    Spacer(Modifier.width(6.dp))
+                    OutlinedTextField(
+                        value = startText,
+                        onValueChange = { value ->
+                            startText = value.filter { it.isDigit() || it == ':' }.take(5)
+                        },
+                        label = { Text("HH:mm", fontSize = 11.sp) },
+                        placeholder = { Text("09:30", fontSize = 12.sp) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    OutlinedButton(
+                        onClick = {
+                            startText = formatMinutes((startTotal ?: parseMinutes(node.start)) + 15)
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                    ) { Text("+15", fontSize = 12.sp) }
+                }
+                if (!startValid) {
+                    Spacer(Modifier.height(4.dp))
+                    Text("开始时间要写成 HH:mm，比如 09:30", fontSize = 11.sp, color = ConflictOrange)
+                }
+                Spacer(Modifier.height(8.dp))
 
                 // 快捷值：常用档 + 按类型算出的建议值（主题公园会是 270 这类）
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1965,18 +2003,18 @@ fun StayDialog(
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                         ) { Text("$preset", fontSize = 12.sp) }
                     }
-                    if (node.recommendedStayMin in 15..480) {
-                        TextButton(
-                            onClick = { minutes = node.recommendedStayMin.toString() },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        ) {
-                            Text(
-                                "建议 ${node.recommendedStayMin}",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = AccentPurple,
-                            )
-                        }
+                }
+                if (node.recommendedStayMin in 15..480) {
+                    TextButton(
+                        onClick = { minutes = node.recommendedStayMin.toString() },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            "按地点类型建议 ${node.recommendedStayMin} 分钟",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = AccentPurple,
+                        )
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -2013,19 +2051,24 @@ fun StayDialog(
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = when {
+                        !startValid -> "先把开始时间改成 HH:mm，比如 09:30"
                         tooSmall -> "至少 15 分钟"
                         tooLarge -> "最多 480 分钟（8 小时）"
-                        newEnd != null -> "改完这一站 ${node.start}–$newEnd（结束时间顺延）"
+                        newEnd != null -> "改完这一站 ${formatMinutes(startTotal!!)}–$newEnd（后面同日站点顺延）"
                         else -> "可填 15–480 分钟，也可以直接用上面的快捷值"
                     },
                     fontSize = 11.sp,
                     color = if (tooSmall || tooLarge) ConflictOrange else Muted,
                 )
+                error?.let {
+                    Spacer(Modifier.height(6.dp))
+                    Text(it, fontSize = 12.sp, color = Color(0xFFE5484D))
+                }
             }
         },
         confirmButton = {
             TextButton(
-                onClick = { if (valid) onSave(current) },
+                onClick = { if (valid && startTotal != null) onSave(formatMinutes(startTotal), current) },
                 enabled = !busy && valid,
             ) { Text(if (busy) "保存中…" else "保存") }
         },

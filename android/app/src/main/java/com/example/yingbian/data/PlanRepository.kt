@@ -46,7 +46,7 @@ interface PlanRepository {
     /** 生成后补/改某一晚住宿：只重算那一晚的酒店节点和紧邻通勤 */
     suspend fun updateLodging(lodging: String, nodeId: String? = null): Plan
     /** 调整某站停留时长，同一天后面的站点整体顺延 */
-    suspend fun updateStay(nodeId: String, minutes: Int): Plan
+    suspend fun updateStay(nodeId: String, minutes: Int, start: String? = null): Plan
     suspend fun setLocked(nodeId: String, locked: Boolean): Plan
     suspend fun reset(): Plan
     /** 取天气；有定位时传经纬度。行程天气请用 planWeather()。 */
@@ -334,7 +334,7 @@ class MockPlanRepository(private val context: Context) : PlanRepository {
     override suspend fun updateLodging(lodging: String, nodeId: String?): Plan =
         current ?: loadPlan()
 
-    override suspend fun updateStay(nodeId: String, minutes: Int): Plan =
+    override suspend fun updateStay(nodeId: String, minutes: Int, start: String?): Plan =
         current ?: loadPlan()
 
     override suspend fun setLocked(nodeId: String, locked: Boolean): Plan {
@@ -708,11 +708,13 @@ class RemotePlanRepository(
         return PlanJson.parsePlan(raw)
     }
 
-    override suspend fun updateStay(nodeId: String, minutes: Int): Plan {
+    override suspend fun updateStay(nodeId: String, minutes: Int, start: String?): Plan {
+        val body = JSONObject().put("minutes", minutes)
+        if (!start.isNullOrBlank()) body.put("start", start)
         val data = request(
             "POST",
             "/api/plan/$planId/node/$nodeId/stay",
-            JSONObject().put("minutes", minutes),
+            body,
         )
         val raw = data.getJSONObject("plan")
         savePlan(raw)

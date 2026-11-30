@@ -633,7 +633,10 @@ fun YingBianRoot() {
                                 voteOpen = controller.vote?.isOpen == true,
                                 onEditLodging = { node -> lodgingNodeId = node.id },
                                 onAdjustStay = { node ->
-                                    if (node.stayBasis.isNotBlank()) stayNode = node
+                                    if (node.stayBasis.isNotBlank()) {
+                                        controller.clearError()
+                                        stayNode = node
+                                    }
                                     else Toast.makeText(context, "这一站没有可调停留信息", Toast.LENGTH_SHORT).show()
                                 },
                                 onApplyRecommended = { node ->
@@ -822,9 +825,10 @@ fun YingBianRoot() {
         StayDialog(
             node = node,
             busy = controller.loading,
-            onSave = { minutes ->
+            error = controller.error,
+            onSave = { start, minutes ->
                 scope.launch {
-                    controller.updateStay(node.id, minutes)
+                    controller.updateStay(node.id, minutes, start)
                     if (controller.error == null) {
                         stayNode = null
                         controller.generateNote?.let {

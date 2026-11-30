@@ -1123,15 +1123,18 @@ class PlanController(
         }
     }
 
-    suspend fun updateStay(nodeId: String, minutes: Int) {
+    suspend fun updateStay(nodeId: String, minutes: Int, start: String? = null) {
         loading = true
         error = null
         try {
             val title = plan?.node(nodeId)?.title ?: nodeId
-            plan = repo.updateStay(nodeId, minutes)
+            plan = repo.updateStay(nodeId, minutes, start)
             todayEmpty = false
-            record("把「$title」的停留改为 $minutes 分钟")
-            generateNote = "停留已改为 $minutes 分钟，后面的站点已顺延"
+            record(
+                if (start != null) "把「$title」改为 $start 开始、停留 $minutes 分钟"
+                else "把「$title」的停留改为 $minutes 分钟"
+            )
+            generateNote = "时间已更新，同一天后面的站点已顺延"
         } catch (exception: Exception) {
             error = exception.message ?: "调整停留失败"
         } finally {

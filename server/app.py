@@ -1074,10 +1074,10 @@ def _open_close(node) -> tuple[int, int] | None:
 
 @app.post("/api/plan/{plan_id}/node/{node_id}/stay")
 def post_node_stay(plan_id: str, node_id: str, body: dict = Body(...)):
-    """调整一个地点的停留时长，并把同一天后面的站点整体顺延。
+    """调整一个地点的开始时间和/或停留时长，并把同一天后面的站点整体顺延。
 
-    停留时长本来就是经验值，用户最有资格改。这里不做“重新生成整份计划”，
-    只改这一站和它后面的时间，避免用户改一个 30 分钟把其他地点都换掉。
+    开始时间就是时间链上的那个时间点，用户最有资格改。这里不做“重新生成整份计划”，
+    只改这一站和它后面的时间，避免用户改一个时间把其他地点都换掉。
     """
     plan = _plan_or_404(plan_id)
     if plan is None:
@@ -1092,14 +1092,54 @@ def post_node_stay(plan_id: str, node_id: str, body: dict = Body(...)):
     if node.overnight or not node.poi or node.type not in {"place", "reservation"}:
         return _error("BAD_NODE", "这一站不是可调整停留的景点/餐厅")
     try:
-        minutes = int(body.get("minutes"))
+        minutes = int(body.get("minutes", node.duration))
     except (TypeError, ValueError):
         return _error("BAD_MINUTES", "停留时长必须是整数分钟")
     minutes = max(15, min(480, minutes))
-    if minutes == node.duration:
+    start_raw = str(body.get("start") or "").strip()
+    try:
+        new_start = parse_time(start_raw) if start_raw else node.start
+    except PlanError:
+        return _error("BAD_START", "开始时间要写成 HH:mm，比如 09:30")
+    if new_start is None:
+        return _error("BAD_START", "开始时间要写成 HH:mm，比如 09:30")
+    if not start_raw and minutes == node.duration:
         return _ok({"plan": plan.to_dict(), "version": plan.version, "changed": False})
 
-    new_end = node.start + minutes
+    new_end = new_start + minutes
+    if new_end > 24 * 60:
+        return _error("BAD_START", "这一站会超过当天 24:00，请把开始时间提前一点")
+
+    # 只能排到上一站结束 + 通勤之后，不能让时间链倒挂。
+    if start_raw:
+        day = sorted(
+            (
+                item
+                for item in plan.nodes
+                if not item.dropped and (item.date or plan.date) == (node.date or plan.date)
+            ),
+            key=lambda item: (item.start, item.end),
+        )
+        index = day.index(node) if node in day else -1
+        if index > 0:
+            previous = day[index - 1]
+            edge = next(
+                (
+                    item
+                    for item in plan.edges
+                    if item.src == previous.id and item.dst == node.id
+                ),
+                None,
+            )
+            gap = edge.min_gap if edge is not None else 0
+            earliest = previous.end + gap
+            if new_start < earliest:
+                return _error(
+                    "TOO_EARLY",
+                    f"最早只能从 {format_time(earliest)} 开始：上一站 {format_time(previous.end)} 结束"
+                    + (f"，路上还要 {gap} 分钟" if gap else ""),
+                )
+
     window = _open_close(node)
     if window is not None and new_end > window[1]:
         return _error(
@@ -1110,8 +1150,11 @@ def post_node_stay(plan_id: str, node_id: str, body: dict = Body(...)):
 
     working = plan.clone()
     target = working.find(node_id)
-    delta = minutes - target.duration
+    old_duration = target.duration
+    old_start = target.start
     old_end = target.end
+    delta = new_end - old_end
+    target.start = new_start
     target.end = new_end
     if window is not None:
         target.window_latest = window[1] - minutes
@@ -1133,11 +1176,19 @@ def post_node_stay(plan_id: str, node_id: str, body: dict = Body(...)):
         if other.window_latest is not None:
             other.window_latest += delta
 
+    changes: list[str] = []
+    if new_start != old_start:
+        changes.append(f"开始改为 {format_time(new_start)}")
+    if minutes != old_duration:
+        changes.append(f"停留改为 {minutes} 分钟")
+    activity = f"把「{target.title}」" + "、".join(changes or ["时间"])
+    if delta:
+        activity += f"（当天后续顺延 {delta:+d} 分钟）"
     _commit_plan(
         plan_id,
         working,
         body,
-        f"把「{target.title}」停留改为 {minutes} 分钟（当天后续顺延 {delta:+d} 分钟）",
+        activity,
     )
     return _ok({"plan": working.to_dict(), "version": working.version, "changed": True})
 
