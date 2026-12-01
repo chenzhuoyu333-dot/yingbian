@@ -530,6 +530,49 @@ def search_candidates(city: str, keyword: str, limit: int = 5) -> list[Poi]:
     return found[:limit]
 
 
+
+def _split_branch(name: str) -> tuple[str, str]:
+    """把"喜茶（广州琶洲宝利广场店）"拆成 ("喜茶", "广州琶洲宝利广场店")。"""
+    import re as _re
+
+    text = str(name or "")
+    match = _re.search(r"[（(]([^）)]+)[）)]", text)
+    if not match:
+        return text.strip(), ""
+    base = (text[: match.start()] + text[match.end():]).strip()
+    return base or text.strip(), match.group(1).strip()
+
+
+def _branch_core(branch: str) -> str:
+    """分店词里最有辨识度的部分："广州琶洲宝利广场店" → "琶洲宝利广场"。"""
+    value = str(branch or "").strip()
+    for tail in ("店", "分店", "门店"):
+        if value.endswith(tail):
+            value = value[: -len(tail)]
+    for head in ("广州市", "广州", "深圳市", "深圳"):
+        if value.startswith(head):
+            value = value[len(head):]
+    return value.strip()
+
+
+def _match_branch(results: list[Poi], branch: str) -> Poi | None:
+    """在候选里挑真正属于那个分店的那一条（比对名称与地址）。"""
+    core = _branch_core(branch)
+    if not core:
+        return None
+    for poi in results:
+        haystack = f"{poi.name} {poi.address or ''}"
+        if core in haystack:
+            return poi
+    # 分店词太长时用前 4 个字再试一次（"琶洲宝利广场" → "琶洲宝利"）
+    if len(core) >= 4:
+        short = core[:4]
+        for poi in results:
+            if short in f"{poi.name} {poi.address or ''}":
+                return poi
+    return None
+
+
 def _pick_match(results: list[Poi], name: str) -> Poi | None:
     """从结果里挑出最贴合用户输入的那个。
 
@@ -571,6 +614,26 @@ def find_by_name(city: str, name: str) -> Poi | None:
     """
     # 先清洗："去广州塔看看" → "广州塔"，否则整句当名字必然搜不到
     cleaned = clean_place_name(name) or name
+
+    # 带分店括号的整名：高德常常一条都不给，拆开分层重试
+    base, branch = _split_branch(cleaned)
+    if branch:
+        core = _branch_core(branch)
+        variants = [cleaned, f"{base} {core}".strip(), base]
+        for keyword in dict.fromkeys(v for v in variants if v):
+            found = _pick_match(search_keyword(city, keyword, limit=10), keyword)
+            if found is not None:
+                return found
+            matched = _match_branch(search_keyword(city, keyword, limit=10), core)
+            if matched is not None:
+                return matched
+            matched = _match_branch(
+                search_keyword("", keyword, limit=10, citylimit=False), core
+            )
+            if matched is not None:
+                return matched
+        return None
+
     for keyword in dict.fromkeys([cleaned, name]):
         found = _pick_match(search_keyword(city, keyword, limit=5), keyword)
         if found is not None:
