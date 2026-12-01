@@ -144,7 +144,8 @@ def _check_closing(plan: Plan, now: int) -> list[dict]:
 
 
 
-ARRIVE_RADIUS_M = 150     # 进入这个范围就算"到了"
+# 到达半径按地点大小定（见 location.arrive_radius）；这里保留常量只是兼容旧引用
+ARRIVE_RADIUS_M = 350
 # 集合点常常是一个大校区/大景区的地名，坐标只是其中一个点；
 # 判定半径放得比普通景点宽，否则人站在校园另一头永远不算"到"。
 MEET_ARRIVE_RADIUS_M = 800
@@ -192,7 +193,9 @@ def _check_arrived_near(
         dlng = radians(node_lng - lng)
         h = sin(dlat / 2) ** 2 + cos(radians(lat)) * cos(radians(node_lat)) * sin(dlng / 2) ** 2
         meters = 2 * 6371000.0 * asin(sqrt(h))
-        radius = MEET_ARRIVE_RADIUS_M if _is_meet(node) else ARRIVE_RADIUS_M
+        from .location import arrive_radius as _arrive_radius
+
+        radius = _arrive_radius(node)
         if meters <= radius and (best is None or meters < best[0]):
             best = (meters, node)
 
@@ -271,8 +274,11 @@ def patrol(
     """跑一遍巡检，返回"要不要打扰用户"以及为什么。"""
     done = {str(x) for x in (arrived or []) if str(x).strip()}
     alerts: list[dict] = []
-    alerts.extend(_check_arrived_near(plan, now_minutes, lat, lng, done, today))
-    alerts.extend(_check_late_start(plan, now_minutes, done, today))
+    near = _check_arrived_near(plan, now_minutes, lat, lng, done, today)
+    alerts.extend(near)
+    # 人已经站在这一站门口了，就别再说还没到 —— 两条同时出现自相矛盾
+    at_place = {a.get("nodeId") for a in near if a.get("nodeId")}
+    alerts.extend(_check_late_start(plan, now_minutes, done | at_place, today))
     alerts.extend(_check_behind(plan, now_minutes, lat, lng))
     alerts.extend(_check_closing(plan, now_minutes))
     alerts.extend(_check_weather(plan))

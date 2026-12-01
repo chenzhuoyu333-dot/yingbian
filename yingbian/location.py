@@ -222,11 +222,39 @@ def _node_point(node: Node) -> tuple[float, float] | None:
     return None
 
 
+
 NEAR_RADIUS_M = 1500        # 超过这个距离就认为不在任何计划点附近
 LATE_TOLERANCE_MIN = 10     # 落后 10 分钟以内不算晚
 ARRIVE_RADIUS_M = 250       # 普通景点：站在这个范围里就算到了
 # 集合点是一个大校区/大景区的地名，坐标只是其中一个点，范围要放宽
 MEET_ARRIVE_RADIUS_M = 800
+
+# 到达半径按这个地方有多大来定，而不是一律 150 米：
+#   150 米对长隆/动物园这种大型园区根本到不了，对博物馆又太宽。
+_BIG_PLACE_WORDS = (
+    "度假区", "乐园", "欢乐谷", "迪士尼", "长隆", "野生动物园",
+    "动物园", "植物园", "海洋", "山", "古镇", "湿地", "景区",
+)
+_INDOOR_WORDS = ("博物馆", "美术馆", "展览馆", "纪念馆", "科技馆", "图书馆")
+
+
+def arrive_radius(node) -> int:
+    """这一站的"到了"判定半径（米）。"""
+    if str(getattr(node, "id", "")).endswith("_meet"):
+        return MEET_ARRIVE_RADIUS_M
+    title = str(getattr(node, "title", "") or "")
+    poi = getattr(node, "poi", None) or {}
+    if isinstance(poi, dict):
+        title += " " + str(poi.get("category") or "")
+    if any(word in title for word in _BIG_PLACE_WORDS):
+        return 800
+    if any(word in title for word in _INDOOR_WORDS):
+        return 250
+    if getattr(node, "indoor", False):
+        return 250
+    return 350
+
+
 
 
 def _active_day(plan: Plan, today: str | None) -> str:
@@ -324,13 +352,15 @@ def locate(
     if should.id != node.id:
         drift = max(0, now_minutes - should.start)
 
-    radius = MEET_ARRIVE_RADIUS_M if node.id.endswith("_meet") else ARRIVE_RADIUS_M
+    radius = arrive_radius(node)
     base = {
         "atNodeId": node.id,
         "atNodeTitle": node.title,
         "atDistanceM": distance,
         # 就在当前目标点旁边 → 可以直接提示“到了，打卡吗？”
-        "arrived": distance <= radius and node.id == should.id,
+        # 只要人在最近这一站的判定半径内，就算到了 ——
+        # 以前要求 node.id == should.id，导致提前到或赶超时永远不提示
+        "arrived": distance <= radius,
         "shouldNodeId": should.id,
         "shouldNodeTitle": should.title,
         "shouldStart": should.start,
