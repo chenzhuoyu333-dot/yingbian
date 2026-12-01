@@ -118,6 +118,15 @@ def add_node(
 
     arrive = anchor.end + transit
     leave = arrive + stay
+    # 排到 24:00 之后就不是今天的行程了：27:11 这种时间定位和提醒都会失效
+    if arrive >= 24 * 60:
+        raise ValueError(
+            f"按这个顺序这一站最早 {format_time(arrive)} 才能开始（已过当晚 24:00）。"
+            "建议先删掉当天一两站，或把它加到第二天"
+        )
+    if leave >= 24 * 60:
+        leave = 24 * 60 - 1
+        warnings.append("这一站结束时间接近午夜，可能逛不完")
 
     warnings: list[str] = []
     window = poi.open_window()
