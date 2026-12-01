@@ -491,6 +491,45 @@ def _squash(text: str) -> str:
     return _GENERIC_NAME_WORDS.sub("", cleaned)
 
 
+
+# 用户口语里的动词/语气词：搜之前先剥掉，否则整句当名字去搜必然 0 结果
+_PLACE_NOISE = (
+    "从这里出发", "从这儿出发", "出发", "前往", "抵达", "我要去", "我想去",
+    "从", "到", "去", "往", "在", "看看", "看一下", "一下", "吧", "呢", "的",
+)
+_PLACE_TRIM = " \t　,，。.、;；:：!！?？~～·-—_()（）[]【】<>《》\"'“”‘’"
+
+
+def clean_place_name(text: str) -> str:
+    """把一句口语清洗成地名核心："去广州塔看看" → "广州塔"。"""
+    value = str(text or "").strip(_PLACE_TRIM)
+    # 反复剥，直到不再变化（"从…出发" 可能两头都有噪音词）
+    for _ in range(3):
+        before = value
+        for word in _PLACE_NOISE:
+            if value.startswith(word) and len(value) > len(word):
+                value = value[len(word):].strip(_PLACE_TRIM)
+            if value.endswith(word) and len(value) > len(word):
+                value = value[: -len(word)].strip(_PLACE_TRIM)
+        if value == before:
+            break
+    return value.strip(_PLACE_TRIM) or str(text or "").strip(_PLACE_TRIM)
+
+
+def search_candidates(city: str, keyword: str, limit: int = 5) -> list[Poi]:
+    """给用户看的候选列表：先本城，本城没有就全国。"""
+    cleaned = clean_place_name(keyword) or str(keyword or "").strip()
+    if not cleaned:
+        return []
+    try:
+        found = search_keyword(city, cleaned, limit=limit) if city else []
+    except RuntimeError:
+        raise
+    if not found and city:
+        found = search_keyword("", cleaned, limit=limit, citylimit=False)
+    return found[:limit]
+
+
 def _pick_match(results: list[Poi], name: str) -> Poi | None:
     """从结果里挑出最贴合用户输入的那个。
 
@@ -530,12 +569,17 @@ def find_by_name(city: str, name: str) -> Poi | None:
       出发点和目的地经常不在一个城市（从广州出发去南阳）。
       只在目的地城市里搜，起点必然搜不到 —— 这是"大多数时候搜不到"的根因。
     """
-    found = _pick_match(search_keyword(city, name, limit=5), name)
-    if found is not None:
-        return found
-    if city:
-        # 全国范围再找一次（不限城市），命中就认
-        found = _pick_match(search_keyword("", name, limit=8, citylimit=False), name)
+    # 先清洗："去广州塔看看" → "广州塔"，否则整句当名字必然搜不到
+    cleaned = clean_place_name(name) or name
+    for keyword in dict.fromkeys([cleaned, name]):
+        found = _pick_match(search_keyword(city, keyword, limit=5), keyword)
+        if found is not None:
+            return found
+    # 本城没有就全国再找（城市猜错/跨城都能命中）
+    for keyword in dict.fromkeys([cleaned, name]):
+        found = _pick_match(
+            search_keyword("", keyword, limit=8, citylimit=False), keyword
+        )
         if found is not None:
             return found
     return None

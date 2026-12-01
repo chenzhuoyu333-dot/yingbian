@@ -31,7 +31,7 @@ from yingbian.generate import Preferences, generate
 from yingbian.location import checkin as location_checkin
 from yingbian.location import locate as location_locate
 from yingbian.models import Plan, PlanError, format_time, parse_time
-from yingbian.poi import Poi, choose_route, find_by_name
+from yingbian.poi import Poi, choose_route, find_by_name, search_candidates
 from yingbian.regions import load_regions
 from yingbian.patrol import patrol as run_patrol
 from yingbian.discovery import start as start_discovery
@@ -982,7 +982,30 @@ def post_add_node(plan_id: str, body: dict = Body(...)):
             stay_min=int(body.get("stayMin") or 60),
         )
     except Exception as exc:
-        return _error("ADD_NODE_FAILED", str(exc))
+        message = str(exc)
+        # 搜不到时把高德候选给出，"没搜到"本身不是可操作的信息
+        if "没搜到" in message or "搜不到" in message:
+            try:
+                options = [
+                    {"name": p.name, "address": p.address or "", "category": p.category}
+                    for p in search_candidates(city, str(body.get("title") or ""), limit=5)
+                ]
+            except Exception:
+                options = []
+            print(f"[poi] 加站搜不到 city={city!r} keyword={body.get('title')!r} 候选={len(options)}")
+            if options:
+                return JSONResponse(
+                    status_code=200,
+                    content={
+                        "ok": False,
+                        "error": {
+                            "code": "PLACE_NOT_FOUND",
+                            "message": f"没直接搜到「{body.get('title')}」，这几个是接近的，点一个试试",
+                            "candidates": options,
+                        },
+                    },
+                )
+        return _error("ADD_NODE_FAILED", message)
 
     new_plan = result["plan"]
     _commit_plan(plan_id, new_plan, body, f"加了一站「{body.get('title')}」")
