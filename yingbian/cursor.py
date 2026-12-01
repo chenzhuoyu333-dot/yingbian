@@ -21,20 +21,31 @@ from typing import Any
 
 from .models import Node, Plan, format_time
 from .poi import distance_m
+from .location import MEET_ARRIVE_RADIUS_M
 
 # 每种场景的（半径米，停留分钟）
 GEOFENCE = {
-    "meet": (150, 1),
+    # 集合点常写成"某大学/某校区/某景区"这种一大片地名，坐标只是其中一个点。
+    # 这里必须跟 location.py 的 MEET_ARRIVE_RADIUS_M 一致；缩到 150 米会让人
+    # 站在校区里也永远判不到。
+    "meet": (MEET_ARRIVE_RADIUS_M, 1),
     "mall": (80, 3),
     "street": (200, 2),
     "park": (300, 3),
     "resort": (500, 5),
+    "campus": (500, 2),
     "default": (150, 2),
 }
 
 _MALL_WORDS = ("商场", "广场", "中心", "大厦", "购物")
 _STREET_WORDS = ("街", "路", "坊", "巷", "古镇", "步行")
 _RESORT_WORDS = ("度假区", "乐园", "动物园", "山", "湿地", "景区", "公园")
+_CAMPUS_WORDS = ("大学", "学院", "校区", "学校")
+
+# 人不在当前站附近、而这一站的时间又已经过去这么久，就认为他跳过了这站。
+SKIP_GRACE_MIN = 5
+# 比计划开始时间早这么多也算"到了"，避免早到几分钟一直不弹。
+EARLY_MIN = 10
 
 
 def geofence_for(node: Node) -> tuple[int, int]:
@@ -42,6 +53,8 @@ def geofence_for(node: Node) -> tuple[int, int]:
     if str(node.id).endswith("_meet"):
         return GEOFENCE["meet"]
     title = f"{node.title} {(node.poi or {}).get('category', '')}"
+    if any(w in title for w in _CAMPUS_WORDS):
+        return GEOFENCE["campus"]
     if any(w in title for w in _MALL_WORDS):
         return GEOFENCE["mall"]
     if any(w in title for w in _RESORT_WORDS):
@@ -76,8 +89,17 @@ def _today(plan: Plan, today: str) -> list[Node]:
         n for n in plan.nodes
         if not n.dropped and not n.overnight and n.poi
     ]
-    same = [n for n in nodes if (n.date or plan.date) == today]
-    return sorted(same or nodes, key=lambda n: n.start)
+    if not nodes:
+        return []
+    # 跟 location._active_day 一个口径：今天不在行程区间内时，落到行程的
+    # 第一天（还没出发）或最后一天（已经结束），不要把几天的站点混在一起。
+    start = plan.date or ""
+    end = plan.end_date or start
+    day = today or start
+    if start and end and not (start <= day <= end):
+        day = start if day < start else end
+    same = [n for n in nodes if (n.date or plan.date) == day]
+    return sorted(same, key=lambda n: n.start)
 
 
 def _point(node: Node) -> tuple[float, float] | None:
@@ -114,25 +136,56 @@ def tick(
         return {"cursor": "", "candidate": None, "phase": "outside", "prompt": False,
                 "message": "今天没有可判定的站点"}
 
-    # 指针：默认停在第一个未确认的站
-    index = next((i for i, n in enumerate(nodes) if n.id not in state.confirmed), 0)
-    state.current_id = nodes[index].id
+    # 指针只看还没确认的站：先确认了第三站，也不会被第一站卡住。
+    pending = [n for n in nodes if n.id not in state.confirmed]
+    if not pending:
+        state.current_id = ""
+        return {
+            "cursor": "",
+            "candidate": None,
+            "phase": "outside",
+            "prompt": False,
+            "message": "今天的站点都已经确认过了",
+        }
 
-    # 窗口 = 当前站 + 下一站
-    window = nodes[index:index + 2]
-
+    index = 0
     best: tuple[float, Node, int, int] | None = None
-    for node in window:
-        point = _point(node)
-        if point is None:
+    while True:
+        head = pending[index]
+        # 窗口 = 当前站 + 下一站
+        window = pending[index:index + 2]
+        best = None
+        for node in window:
+            # 只有"跳过前面的站之后"才按开始时间卡：原来就在当前窗口里的
+            # 下一站允许提前进围栏（只是停留不够不弹）。
+            if index > 0 and node.start > now_minutes + EARLY_MIN:
+                continue
+            point = _point(node)
+            if point is None:
+                continue
+            meters = distance_m(
+                type("P", (), {"lat": lat, "lng": lng})(),   # 极简坐标对象
+                type("P2", (), {"lat": point[0], "lng": point[1]})(),
+            )
+            radius, dwell = geofence_for(node)
+            if meters <= radius and (best is None or meters < best[0]):
+                best = (meters, node, radius, dwell)
+
+        if best is not None:
+            break
+
+        # 人不在当前站附近，而这一站的时间已经过完了 —— 说明他跳过这站
+        # 往前走了，指针要跟上；否则漏打卡一次，后面到了也永远不弹。
+        if (
+            index + 1 < len(pending)
+            and head.end
+            and now_minutes > int(head.end) + SKIP_GRACE_MIN
+        ):
+            index += 1
             continue
-        meters = distance_m(
-            type("P", (), {"lat": lat, "lng": lng})(),   # 极简坐标对象
-            type("P2", (), {"lat": point[0], "lng": point[1]})(),
-        )
-        radius, dwell = geofence_for(node)
-        if meters <= radius and (best is None or meters < best[0]):
-            best = (meters, node, radius, dwell)
+        break
+
+    state.current_id = pending[index].id
 
     if best is None:
         state.entered_at = None

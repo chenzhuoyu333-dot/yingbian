@@ -531,6 +531,9 @@ class PlanController(
             val minutes = lateMinutesFor(node, current)
             val result = repo.checkin(nodeId, minutes)
             markArrived(nodeId)
+            // 手动勾选也要推进服务端指针：只记本地的话，指针会永远停在
+            // 这一站，后面到了也不会弹。
+            runCatching { repo.confirmCursor(nodeId) }
             locateHint = null
             locateHintKey = ""
             record(

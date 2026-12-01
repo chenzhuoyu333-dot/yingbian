@@ -148,11 +148,70 @@ class CursorTickTest(unittest.TestCase):
         """集合点是"人到了没有"，1 分钟就够，不用等 3 分钟。"""
         meet = node("n_meet", "南门地铁站集合", "交通", 0, at("09:20"), at("09:50"))
         plan = make_plan([meet])
-        lat, lng = offset(120)        # 集合点半径 150 米
+        lat, lng = offset(120)        # 在集合点围栏内
         tick(plan, plan.plan_id, lat, lng, at("09:20"), DAY)
         result = tick(plan, plan.plan_id, lat, lng, at("09:22"), DAY)
         self.assertEqual(result["radiusM"], GEOFENCE["meet"][0])
         self.assertTrue(result["prompt"])
+
+    def test_meet_fence_matches_location_module(self):
+        """集合点半径必须和 location.py 一致：校区/景区一大片，150 米根本判不到。"""
+        from yingbian.location import MEET_ARRIVE_RADIUS_M
+
+        self.assertEqual(GEOFENCE["meet"][0], MEET_ARRIVE_RADIUS_M)
+        campus = Node(
+            id="n_x", type="place", title="华南理工大学（大学城校区）", start=0, end=0,
+            indoor=False, confirmed=False, poi={"category": "教育"},
+        )
+        self.assertEqual(geofence_for(campus), GEOFENCE["campus"])
+
+    def test_skipped_stop_does_not_block_later_arrival(self):
+        """前面一站没打卡就往前走了，到了后面那站仍然要弹，不能永远卡在上一站。"""
+        plan = make_plan(
+            [
+                node("n_a", "观景台", "风景名胜", 0, at("09:00"), at("09:30")),
+                node("n_b", "商业街", "购物", 900, at("09:40"), at("10:10")),
+                node("n_c", "博物馆", "博物馆", 3000, at("10:20"), at("11:00")),
+            ]
+        )
+        lat, lng = offset(3000)       # 人已经到了第三站，但前两站没确认
+        first = tick(plan, plan.plan_id, lat, lng, at("10:35"), DAY)
+        self.assertEqual(first["candidate"], "n_c")
+        self.assertFalse(first["prompt"])          # 刚进围栏，不算到
+        result = tick(plan, plan.plan_id, lat, lng, at("10:38"), DAY)
+        self.assertTrue(result["prompt"])
+        self.assertEqual(result["candidate"], "n_c")
+
+    def test_confirming_out_of_order_still_finds_next(self):
+        """先勾了第二站，没勾第一站，也不能把第三站挡住。"""
+        plan = make_plan(
+            [
+                node("n_a", "观景台", "风景名胜", 0, at("09:00"), at("09:30")),
+                node("n_b", "商业街", "购物", 900, at("09:40"), at("10:10")),
+                node("n_c", "博物馆", "博物馆", 3000, at("10:20"), at("11:00")),
+            ]
+        )
+        confirm(plan.plan_id, "n_b")
+        lat, lng = offset(3000)
+        result = tick(plan, plan.plan_id, lat, lng, at("10:25"), DAY)
+        self.assertEqual(result["candidate"], "n_c")
+
+    def test_day_outside_trip_uses_first_day_only(self):
+        """行程还没开始时，只按第一天判，不要把后面几天的点混进来。"""
+        plan = make_plan(
+            [
+                Node(id="d1_a", type="place", title="第一天的点", start=at("09:00"),
+                     end=at("10:00"), indoor=False, confirmed=False, date="2026-12-05",
+                     poi={"lat": BASE_LAT, "lng": BASE_LNG, "category": "风景名胜"}),
+                Node(id="d2_a", type="place", title="第二天的点", start=at("09:00"),
+                     end=at("10:00"), indoor=False, confirmed=False, date="2026-12-06",
+                     poi={"lat": BASE_LAT, "lng": BASE_LNG, "category": "风景名胜"}),
+            ]
+        )
+        plan.date = "2026-12-05"
+        plan.end_date = "2026-12-06"
+        result = tick(plan, plan.plan_id, BASE_LAT, BASE_LNG, at("09:05"), DAY)
+        self.assertEqual(result["cursor"], "d1_a")
 
 
 class GeofenceTest(unittest.TestCase):
