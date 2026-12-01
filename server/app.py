@@ -671,6 +671,56 @@ def post_event(plan_id: str, body: dict = Body(...)):
     return _ok(report.to_dict())
 
 
+@app.get("/api/plan/{plan_id}/cursor")
+def get_cursor(
+    plan_id: str,
+    lat: float = Query(...),
+    lng: float = Query(...),
+    now: str = Query(default=""),
+    today: str = Query(default=""),
+):
+    """指针 + 围栏 + 停留：回答"这一站到底算不算到了"。
+
+    只看当前站和下一站，进围栏不算到、停留够才算 ——
+    这样商场里相隔几十米的两家店也不会误判。
+    """
+    from yingbian.cursor import tick as cursor_tick
+
+    plan = _plan_or_404(plan_id)
+    if plan is None:
+        return _error("NOT_FOUND", "计划不存在", 404)
+    text = (now or "").strip()
+    if text:
+        try:
+            now_minutes = parse_time(text)
+        except Exception:
+            return _error("BAD_TIME", "now 需要 HH:mm 格式")
+    else:
+        stamp = datetime.now()
+        now_minutes = stamp.hour * 60 + stamp.minute
+    day = today.strip() or datetime.now().strftime("%Y-%m-%d")
+    try:
+        result = cursor_tick(plan, plan_id, lat, lng, now_minutes, day)
+    except Exception as exc:
+        return _error("CURSOR_FAILED", str(exc))
+    result["checkedAt"] = format_time(now_minutes)
+    return _ok(result)
+
+
+@app.post("/api/plan/{plan_id}/cursor/confirm")
+def post_cursor_confirm(plan_id: str, body: dict = Body(...)):
+    """确认到达：推进指针。"""
+    from yingbian.cursor import confirm as cursor_confirm
+
+    plan = _plan_or_404(plan_id)
+    if plan is None:
+        return _error("NOT_FOUND", "计划不存在", 404)
+    node_id = str(body.get("nodeId") or "").strip()
+    if not node_id:
+        return _error("BAD_REQUEST", "要给 nodeId")
+    cursor_confirm(plan_id, node_id)
+    return _ok({"confirmed": node_id})
+
 @app.get("/api/plan/{plan_id}/patrol")
 def get_patrol(
     plan_id: str,
@@ -951,6 +1001,50 @@ def post_refine(plan_id: str, body: dict = Body(...)):
         }
     )
 
+
+@app.get("/api/places")
+def get_places(
+    keyword: str = Query(default=""),
+    lat: float | None = Query(default=None),
+    lng: float | None = Query(default=None),
+    city: str = Query(default=""),
+    limit: int = Query(default=8),
+):
+    """按关键词给候选，并按离你最近排序：让用户点一个，而不是猜为什么搜不到。"""
+    from yingbian.poi import clean_place_name, distance_m, search_candidates
+
+    text = clean_place_name(keyword)
+    if not text:
+        return _error("EMPTY_KEYWORD", "先输入店名或地名")
+    try:
+        found = search_candidates(city, text, limit=max(limit, 10))
+    except Exception as exc:
+        return _error("SEARCH_FAILED", str(exc))
+
+    items = []
+    for poi in found:
+        dist = None
+        if lat is not None and lng is not None:
+            try:
+                from types import SimpleNamespace
+
+                dist = int(
+                    distance_m(
+                        SimpleNamespace(lat=lat, lng=lng), poi
+                    )
+                )
+            except Exception:
+                dist = None
+        items.append(
+            {
+                "name": poi.name,
+                "address": poi.address or "",
+                "category": poi.category,
+                "distanceM": dist,
+            }
+        )
+    items.sort(key=lambda x: (x["distanceM"] is None, x["distanceM"] or 0))
+    return _ok({"keyword": text, "places": items[:limit]})
 
 @app.post("/api/plan/{plan_id}/nodes")
 def post_add_node(plan_id: str, body: dict = Body(...)):
