@@ -56,6 +56,7 @@ class CursorState:
     """一份行程的"我在哪"状态（存在内存，重启丢，够演示用）。"""
 
     current_id: str = ""
+    candidate_id: str = ""              # 上次命中的站：换站时停留时间要重算
     entered_at: int | None = None       # 进入当前站围栏的时间（分钟）
     confirmed: set[str] = field(default_factory=set)
     pending: dict[str, Any] | None = None
@@ -135,6 +136,7 @@ def tick(
 
     if best is None:
         state.entered_at = None
+        state.candidate_id = ""
         return {
             "cursor": state.current_id,
             "candidate": None,
@@ -145,7 +147,12 @@ def tick(
         }
 
     meters, node, radius, dwell = best
-    if state.entered_at is None:
+    # 候选站换了（例如从集合点走到第一个景点），停留时间必须从头算 ——
+    # 否则新站会继承上一站的停留时长，人一进门就被判"已经待够了"。
+    if state.candidate_id != node.id:
+        state.candidate_id = node.id
+        state.entered_at = now_minutes
+    elif state.entered_at is None:
         state.entered_at = now_minutes
     stayed = now_minutes - (state.entered_at or now_minutes)
     dwell_ok = stayed >= dwell
@@ -176,6 +183,7 @@ def confirm(plan_id: str, node_id: str) -> None:
     state = state_for(plan_id)
     state.confirmed.add(node_id)
     state.entered_at = None
+    state.candidate_id = ""
     state.pending = None
     if state.current_id == node_id:
         state.current_id = ""

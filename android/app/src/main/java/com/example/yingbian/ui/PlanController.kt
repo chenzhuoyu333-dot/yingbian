@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import com.example.yingbian.data.ActivityRow
 import com.example.yingbian.data.ApiSettings
 import com.example.yingbian.data.CheckinResult
+import com.example.yingbian.data.CursorResult
 import com.example.yingbian.data.Impact
 import com.example.yingbian.data.DemoScenario
 import com.example.yingbian.data.GeneratePrefs
@@ -25,15 +26,8 @@ import com.example.yingbian.data.Weather
 import com.example.yingbian.data.displayTitle
 import com.example.yingbian.data.parseMinutes
 import java.text.SimpleDateFormat
-import kotlin.math.asin
-import kotlin.math.cos
-import kotlin.math.sin
-import kotlin.math.sqrt
 import java.util.Date
 import java.util.Locale
-
-/** 到站判定半径：景区/校园的 POI 是一个点，放宽到 400 米。 */
-private const val ARRIVE_RADIUS_M = 400
 
 enum class AppScreen(val label: String) {
     Home("计划"),
@@ -335,104 +329,80 @@ class PlanController(
      * 前台自动检查：只在本机有定位权限时调用。
      * 到了目标点就提示打卡；落后超过容差就提示“要不要改行程”。
      * 同一个节点只提醒一次，避免每分钟弹同一句话。
+     *
+     * 到站判定只认服务端的「指针 + 围栏 + 停留」（/cursor）：
+     * 进围栏不算到，停够时间才算 —— 路过店门口不会弹。
+     * 落后判定仍走 /locate；服务端没给指针结果（旧后端/断网）才退回旧的半径规则。
      */
     suspend fun autoLocate(lat: Double, lng: Double, now: String? = null) {
-        // 先按“人站在哪”判断，不跟计划时刻绑定：早到 10 分钟也该弹到站。
-        val current = plan
-        if (current != null) {
-            val near = nearestUnarrivedNode(lat, lng, current)
-            if (near != null) {
-                val (node, distance) = near
-                val hint = LocateResult(
-                    status = "on_track",
-                    message = "",
-                    atNodeTitle = node.displayTitle,
-                    atNodeId = node.id,
-                    atDistanceM = distance,
-                    arrived = true,
-                    shouldNodeTitle = node.displayTitle,
-                    shouldNodeId = node.id,
-                    driftMinutes = 0,
-                    schemes = emptyList(),
-                )
-                val key = "arrive:${node.id}"
-                lastAutoCheck = stamp() + " 到「${node.displayTitle}」" + distance + " 米内"
-                locateHint = hint
-                if (key == locateHintKey) return
-                locateHintKey = key
-                promptArrival(hint)
-                return
+        if (plan == null) return
+        val cursor = runCatching { repo.cursor(lat, lng, now) }.getOrNull()
+        cursor?.let { state ->
+            lastAutoCheck = stamp() + " " + state.message.ifBlank {
+                "距「${state.candidateTitle}」${state.distanceM} 米"
+            }
+            if (state.prompt && state.candidateNodeId.isNotBlank()) {
+                val key = "arrive:${state.candidateNodeId}"
+                if (key != locateHintKey) {
+                    locateHintKey = key
+                    locateHint = null
+                    promptArrival(
+                        nodeId = state.candidateNodeId,
+                        fallbackTitle = state.candidateTitle,
+                        message = state.message,
+                        distanceM = state.distanceM,
+                    )
+                }
             }
         }
+
         val result = runCatching {
             repo.locate(lat, lng, now, arrivedNodeIds)
         }.getOrNull() ?: return
-        lastAutoCheck = if (result.atNodeTitle.isNotBlank()) {
-            stamp() + " 距「${result.atNodeTitle}」${result.atDistanceM} 米"
-        } else {
-            stamp() + " " + result.message.take(18)
+        if (cursor == null) {
+            lastAutoCheck = if (result.atNodeTitle.isNotBlank()) {
+                stamp() + " 距「${result.atNodeTitle}」${result.atDistanceM} 米"
+            } else {
+                stamp() + " " + result.message.take(18)
+            }
         }
-        if (!result.arrived && !result.isBehind) {
-            locateHint = null
-            locateHintKey = ""
+        // 有了指针判定，「离得近」不再等于「到了」—— 两套口径打架正是这次要修的问题
+        val arrivedByRadius = result.arrived && cursor == null
+        if (!result.isBehind && !arrivedByRadius) {
+            if (cursor == null) {
+                locateHint = null
+                locateHintKey = ""
+            }
             return
         }
         val targetId = result.shouldNodeId.ifBlank { result.shouldNodeTitle }
-        val key = if (result.arrived) "arrive:${result.atNodeId}" else "behind:$targetId"
+        val key = if (arrivedByRadius) "arrive:${result.atNodeId}" else "behind:$targetId"
         locateHint = result
         if (key == locateHintKey) return
         locateHintKey = key
-        if (result.arrived) {
-            promptArrival(result)
+        if (arrivedByRadius) {
+            promptArrival(
+                nodeId = result.atNodeId,
+                fallbackTitle = result.atNodeTitle,
+                message = result.message,
+                distanceM = result.atDistanceM,
+            )
             return
         }
         record("定位发现落后 ${result.driftMinutes} 分钟")
-    }
-
-    /** 离你最近、还没打卡、且不是太远以后的站点；400 米内才算到（校园/景区 POI 是一个点，范围放宽些）。 */
-    private fun nearestUnarrivedNode(
-        lat: Double,
-        lng: Double,
-        current: Plan,
-    ): Pair<com.example.yingbian.data.PlanNode, Int>? {
-        val today = todayIso()
-        val arrived = arrivedNodeIds
-        val now = currentMinuteOfDay()
-        return current.nodes
-            .asSequence()
-            .filter { !it.overnight && it.id !in arrived }
-            .filter { it.date.isBlank() || it.date == today }
-            // 晚些时候才去的站先不提示（例如上午在同一个地点打卡，不要顺手把晚上的也弹了）
-            .filter { parseMinutes(it.start) - now <= 180 }
-            .mapNotNull { node ->
-                val nodeLat = node.lat ?: return@mapNotNull null
-                val nodeLng = node.lng ?: return@mapNotNull null
-                node to distanceM(lat, lng, nodeLat, nodeLng)
-            }
-            .filter { it.second <= arriveRadius(it.first) }
-            .minByOrNull { it.second }
-    }
-
-    /** 集合点常是一个大校区/大景区的地名，坐标只是其中一个点，半径放宽到 800 米。 */
-    private fun arriveRadius(node: com.example.yingbian.data.PlanNode): Int =
-        if (node.id.endsWith("_meet")) 800 else ARRIVE_RADIUS_M
-
-    private fun distanceM(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Int {
-        val r = 6371000.0
-        val dLat = Math.toRadians(lat2 - lat1)
-        val dLng = Math.toRadians(lng2 - lng1)
-        val h = sin(dLat / 2) * sin(dLat / 2) +
-            cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) * sin(dLng / 2) * sin(dLng / 2)
-        return (2 * r * asin(sqrt(h))).toInt()
     }
 
     /**
      * 到站只弹窗，不替用户做决定。
      * 同一次到站只弹一次；同时往「提醒」里记一条，App 重启后仍能查到。
      */
-    private fun promptArrival(result: LocateResult) {
+    private fun promptArrival(
+        nodeId: String,
+        fallbackTitle: String,
+        message: String,
+        distanceM: Int = 0,
+    ) {
         val current = plan ?: return
-        val nodeId = result.atNodeId
         if (nodeId.isBlank() || arrivedNodeIds.contains(nodeId)) return
         val node = current.node(nodeId) ?: return
         if (node.overnight) return
@@ -445,13 +415,28 @@ class PlanController(
             text = text,
         )
         upsertNoticeRow("arrive:$nodeId", "到站提醒", text)
-        autoArrived = result
+        autoArrived = LocateResult(
+            status = "on_track",
+            // 弹窗里直接显示服务端的判定理由（「你已在「X」停留 6 分钟」），
+            // 别在这里另编一句“离目标点多少米”，那是旧口径的说法。
+            message = message.ifBlank { "定位显示你在目标点 $distanceM 米内" },
+            atNodeTitle = node.displayTitle,
+            atNodeId = nodeId,
+            atDistanceM = distanceM,
+            arrived = true,
+            shouldNodeTitle = node.displayTitle,
+            shouldNodeId = nodeId,
+            driftMinutes = 0,
+            schemes = emptyList(),
+        )
     }
 
     /** 弹窗里点「确认打卡」：复用勾选到达（算晚到、需要时给方案）。 */
     suspend fun confirmAutoArrive() {
         val result = autoArrived ?: return
         autoArrived = null
+        // 推进服务端指针：判定状态在服务端，只改本地会出现"确认了还一直弹"
+        runCatching { repo.confirmCursor(result.atNodeId) }
         val nodeId = result.atNodeId
         val current = plan
         val node = current?.node(nodeId)
@@ -505,14 +490,16 @@ class PlanController(
         trackingOn = on
     }
 
-    /** 后台服务每 60 秒推来的结果，和前台自动检测走同一条展示逻辑 */
+    /**
+     * 后台服务每 60 秒推来的结果。
+     * 到站交给前台 cursor 判定（后台没有停留判据），这里只处理"落后"。
+     */
     suspend fun applyBackgroundLocate(result: LocateResult) {
-        if (!result.arrived && !result.isBehind) return
+        if (!result.isBehind) return
         if (result.atNodeTitle.isNotBlank()) {
             lastAutoCheck = stamp() + " 距「${result.atNodeTitle}」${result.atDistanceM} 米"
         }
         locateHint = result
-        if (result.arrived) promptArrival(result)
     }
 
     /**

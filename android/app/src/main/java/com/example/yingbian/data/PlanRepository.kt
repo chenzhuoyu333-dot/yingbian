@@ -106,6 +106,19 @@ interface PlanRepository {
         skipNodeIds: Set<String> = emptySet(),
     ): LocateResult
 
+    /**
+     * 到站判定：指针 + 围栏 + 停留（服务端唯一口径）。
+     * 进围栏不算到，停够时间才算，所以只有 prompt=true 才是"该弹窗"的时刻。
+     */
+    suspend fun cursor(
+        lat: Double,
+        lng: Double,
+        now: String? = null,
+    ): CursorResult
+
+    /** 确认到达：推进服务端指针，避免同一站反复提示 */
+    suspend fun confirmCursor(nodeId: String)
+
     // ── 多人协作 ──────────────────────────────────
     /** 加入行程（幂等），返回当前成员列表 */
     suspend fun join(): List<MemberInfo>
@@ -489,6 +502,15 @@ class MockPlanRepository(private val context: Context) : PlanRepository {
     }
 
     override fun cachedPlan(): Plan? = current
+
+    /** 离线包没有服务端指针状态：不做到站判定，连上后端才有停留判据。 */
+    override suspend fun cursor(lat: Double, lng: Double, now: String?): CursorResult =
+        CursorResult(
+            phase = "outside",
+            message = "离线模式不做到站判定，连上后端后按停留时间判断",
+        )
+
+    override suspend fun confirmCursor(nodeId: String) = Unit
 }
 
 class RemotePlanRepository(
@@ -888,6 +910,21 @@ class RemotePlanRepository(
             body.put("skipNodeIds", org.json.JSONArray(skipNodeIds.toList()))
         }
         return PlanJson.parseLocate(request("POST", "/api/plan/$planId/locate", body))
+    }
+
+    override suspend fun cursor(lat: Double, lng: Double, now: String?): CursorResult {
+        val query = buildString {
+            append("/api/plan/").append(planId).append("/cursor?")
+            append("lat=").append(lat).append("&lng=").append(lng)
+            // now 传 "HH:mm" 可以在演示时模拟"现在是下午三点"，不传用服务器当前时间
+            if (!now.isNullOrBlank()) append("&now=").append(now)
+            append("&today=").append(currentDayIso())
+        }
+        return PlanJson.parseCursor(request("GET", query))
+    }
+
+    override suspend fun confirmCursor(nodeId: String) {
+        request("POST", "/api/plan/$planId/cursor/confirm", JSONObject().put("nodeId", nodeId))
     }
 
     override suspend fun deletePlan(planId: String) {

@@ -227,6 +227,31 @@ data class LocateResult(
     val isBehind: Boolean get() = status == "behind"
 }
 
+/**
+ * 到站判定的唯一口径：指针 + 围栏 + 停留（服务端 cursor）。
+ *
+ * 进围栏（inside）不算到，停够时间（dwell_ok）才算；只看当前站和下一站。
+ * 判定的理由都在 message 里，界面上直接展示，不要自己再编一句。
+ */
+data class CursorResult(
+    /** 指针停在哪一站（第一个还没确认的） */
+    val cursorNodeId: String = "",
+    /** 这次命中的站；不在任何围栏里就是空 */
+    val candidateNodeId: String = "",
+    val candidateTitle: String = "",
+    /** outside | inside | dwell_ok */
+    val phase: String = "outside",
+    val distanceM: Int = 0,
+    val radiusM: Int = 0,
+    val dwellMin: Int = 0,
+    val stayedMin: Int = 0,
+    /** 停留够了、还没确认 → 该弹窗 */
+    val prompt: Boolean = false,
+    val message: String = "",
+) {
+    val isDwellOk: Boolean get() = phase == "dwell_ok"
+}
+
 /** 一次"按意见修改"的结果 */
 data class RefineResult(
     val plan: Plan,
@@ -665,6 +690,20 @@ object PlanJson {
             blockedNode = data.optString("blockedNode", "").ifBlank { null },
         )
     }
+
+    fun parseCursor(data: JSONObject): CursorResult =
+        CursorResult(
+            cursorNodeId = data.optString("cursor", ""),
+            candidateNodeId = data.optString("candidate", ""),
+            candidateTitle = data.optString("candidateTitle", ""),
+            phase = data.optString("phase", "outside"),
+            distanceM = data.optInt("distanceM", 0),
+            radiusM = data.optInt("radiusM", 0),
+            dwellMin = data.optInt("dwellMin", 0),
+            stayedMin = data.optInt("stayedMin", 0),
+            prompt = data.optBoolean("prompt", false),
+            message = data.optString("message", ""),
+        )
 
     fun parseRefine(data: JSONObject): RefineResult =
         RefineResult(

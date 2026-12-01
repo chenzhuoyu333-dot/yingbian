@@ -1967,13 +1967,14 @@ fun AutoArriveDialog(
         text = {
             Column {
                 Text(
-                    "定位显示你在目标点 ${result.atDistanceM} 米内，现在打卡吗？",
+                    // 判定理由由服务端给（「你已在「X」停留 6 分钟」），这里不再自己编
+                    result.message.ifBlank { "定位显示你在目标点 ${result.atDistanceM} 米内，现在打卡吗？" },
                     fontSize = 13.sp,
                     color = Ink,
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "每 60 秒自动查一次位置，不用点“定位”。这条记录会放进「提醒」。",
+                    "进围栏不算到，停够时间才提醒（商场 3 分钟）。每 60 秒自动查一次位置，不用点“定位”。",
                     fontSize = 11.sp,
                     color = Muted,
                 )
