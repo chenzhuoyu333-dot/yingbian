@@ -77,7 +77,7 @@ class ApiSettings(context: Context) {
         prefs.edit().putString(KEY_ARRIVED + planId, left.joinToString("|")).apply()
     }
 
-    /** 到站提醒记录：按行程存，最多 30 条，新的在前。 */
+    /** 通知收件箱：按行程存，最多 40 条，新的在前。到站/天气/方案/撤销都进这里。 */
     fun locationNotices(planId: String): List<LocationNotice> {
         if (planId.isBlank()) return emptyList()
         return prefs.getString(KEY_LOC_NOTICES + planId, "").orEmpty()
@@ -90,21 +90,35 @@ class ApiSettings(context: Context) {
                         id = obj.optString("id"),
                         title = obj.optString("title"),
                         text = obj.optString("text"),
+                        level = obj.optString("level", "知会").ifBlank { "知会" },
+                        person = obj.optString("person", ""),
+                        kind = obj.optString("kind", ""),
                     )
                 }.getOrNull()
             }
     }
 
     /** 同 id 覆盖，保证「待确认」变成「已确认」时不会多出一条。 */
-    fun upsertLocationNotice(planId: String, id: String, title: String, text: String) {
+    fun upsertLocationNotice(
+        planId: String,
+        id: String,
+        title: String,
+        text: String,
+        level: String = "知会",
+        person: String = "",
+        kind: String = "",
+    ) {
         if (planId.isBlank() || id.isBlank()) return
-        val merged = listOf(LocationNotice(id, title, text)) +
-            locationNotices(planId).filterNot { it.id == id }.take(29)
+        val merged = listOf(LocationNotice(id, title, text, level, person, kind)) +
+            locationNotices(planId).filterNot { it.id == id }.take(39)
         val raw = merged.joinToString("\n") {
             JSONObject()
                 .put("id", it.id)
                 .put("title", it.title)
                 .put("text", it.text)
+                .put("level", it.level)
+                .put("person", it.person)
+                .put("kind", it.kind)
                 .toString()
         }
         prefs.edit().putString(KEY_LOC_NOTICES + planId, raw).apply()
@@ -181,6 +195,11 @@ data class LocationNotice(
     val id: String,
     val title: String,
     val text: String,
+    /** 知会 / 打断 / 行动：通知页左侧色条用 */
+    val level: String = "知会",
+    val person: String = "",
+    /** arrival / patrol / weather / scheme / undo ... */
+    val kind: String = "",
 )
 
 /** Returns a human readable result, e.g. "通 · 周六古镇一日游（12 个节点）". */

@@ -1,4 +1,4 @@
-package com.example.yingbian.ui
+﻿package com.example.yingbian.ui
 
 import android.Manifest
 import android.content.ClipData
@@ -470,8 +470,7 @@ fun YingBianRoot() {
                                 AppScreen.Home -> "我的计划"
                                 AppScreen.NewPlan -> "新建行程"
                                 AppScreen.Plan -> controller.plan?.let { planDisplayTitle(it) } ?: "应变"
-                                AppScreen.Scheme -> "应变方案"
-                                AppScreen.Notify -> "提醒"
+                                AppScreen.Notify -> "通知"
                                 AppScreen.Todo -> "待办清单"
                                 AppScreen.Profile -> "我的"
                             },
@@ -481,22 +480,7 @@ fun YingBianRoot() {
                     }
                 },
                 actions = {
-                    IconButton(onClick = { controller.openScreen(AppScreen.Notify) }) {
-                        BadgedBox(
-                            badge = {
-                                if (controller.unseenNotificationCount > 0) {
-                                    Badge {
-                                        Text(
-                                            controller.unseenNotificationCount.toString(),
-                                            fontSize = 9.sp,
-                                        )
-                                    }
-                                }
-                            },
-                        ) {
-                            Icon(Icons.Default.Notifications, contentDescription = "提醒")
-                        }
-                    }
+                    // 通知入口只留底栏一个：这里再放一个会出现两个红点
                     // 只有一个入口：加号 → 输入一句话生成行程
                     IconButton(onClick = { scope.launch { openNewPlanPage() } }) {
                         Icon(Icons.Default.Add, contentDescription = "新建行程")
@@ -514,17 +498,35 @@ fun YingBianRoot() {
         },
         bottomBar = {
             NavigationBar {
-                // 只留三个：行程（今天）/ 方案 / 我的
-                // 历史列表挪到「我的」，「提醒」并进行程页顶部管家卡
+                // 三个 tab：行程 / 通知 / 我的。
+                // 方案不再是独立页面：有突发情况时用弹窗给方案，选完直接改行程。
                 listOf(
                     AppScreen.Plan,
-                    AppScreen.Scheme,
+                    AppScreen.Notify,
                     AppScreen.Profile,
                 ).forEach { screen ->
                     NavigationBarItem(
                         selected = controller.screen == screen,
                         onClick = { controller.openScreen(screen) },
-                        icon = { Icon(screenIcon(screen), contentDescription = screen.label) },
+                        icon = {
+                            if (screen == AppScreen.Notify) {
+                                // 小红点：只看没打开过通知页的新消息
+                                BadgedBox(
+                                    badge = {
+                                        val unread = controller.unseenNotificationCount
+                                        if (unread > 0) {
+                                            Badge {
+                                                Text(unread.toString(), fontSize = 9.sp)
+                                            }
+                                        }
+                                    },
+                                ) {
+                                    Icon(screenIcon(screen), contentDescription = screen.label)
+                                }
+                            } else {
+                                Icon(screenIcon(screen), contentDescription = screen.label)
+                            }
+                        },
                         label = { Text(screen.label, fontSize = 11.sp) },
                     )
                 }
@@ -698,7 +700,7 @@ fun YingBianRoot() {
                                 onOpenPatrol = { patrolOpen = true },
                                 onDismissPatrol = {
                                     controller.dismissPatrol()
-                                    Toast.makeText(context, "已收进右上角提醒", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "已收进通知", Toast.LENGTH_SHORT).show()
                                 },
                                 memberCount = controller.members.size,
                                 voteOpen = controller.vote?.isOpen == true,
@@ -739,20 +741,11 @@ fun YingBianRoot() {
                                 },
                             )
 
-                            AppScreen.Scheme -> SchemeScreen(
-                                plan = plan,
-                                schemes = controller.schemes,
-                                selectedId = controller.selectedSchemeId,
-                                loading = controller.loading,
-                                onSelect = { controller.selectScheme(it) },
-                                onApply = { scope.launch { controller.applySelected() } },
-                            )
-
                             AppScreen.Notify -> NotifyScreen(
                                 notifications = controller.notifications,
+                                unread = controller.unseenNotificationCount,
                                 onCall = { callNotification(context, it) },
                                 onCopy = { copyNotification(context, it) },
-                                onBack = { controller.openScreen(AppScreen.Plan) },
                             )
 
                             AppScreen.Todo -> TodoScreen(
@@ -815,7 +808,7 @@ fun YingBianRoot() {
             },
             onDismiss = {
                 controller.dismissAutoWeather()
-                Toast.makeText(context, "已收进右上角提醒", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "已收进通知", Toast.LENGTH_SHORT).show()
             },
         )
     }
@@ -829,7 +822,7 @@ fun YingBianRoot() {
             onApply = {
                 scope.launch {
                     controller.applySelected()
-                    Toast.makeText(context, "已采用方案", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "已采用，行程已更新", Toast.LENGTH_SHORT).show()
                 }
             },
             onDismiss = { controller.closeSchemes() },
@@ -1188,7 +1181,6 @@ private fun screenIcon(screen: AppScreen): ImageVector = when (screen) {
     AppScreen.Home -> Icons.Default.Menu
     AppScreen.NewPlan -> Icons.Default.Add
     AppScreen.Plan -> Icons.Default.Home
-    AppScreen.Scheme -> Icons.Default.List
     AppScreen.Notify -> Icons.Default.Notifications
     AppScreen.Todo -> Icons.Default.CheckCircle
     AppScreen.Profile -> Icons.Default.Person
@@ -1229,3 +1221,4 @@ private fun copyNotification(context: Context, item: NotificationRow) {
     manager.setPrimaryClip(ClipData.newPlainText("话术", item.script))
     Toast.makeText(context, "话术已复制", Toast.LENGTH_SHORT).show()
 }
+

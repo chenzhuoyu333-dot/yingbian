@@ -1483,53 +1483,6 @@ fun CheckinSheet(
     }
 }
 
-@Composable
-fun SchemeScreen(
-    plan: Plan,
-    schemes: List<RepairScheme>,
-    selectedId: String?,
-    loading: Boolean,
-    onSelect: (String) -> Unit,
-    onApply: () -> Unit,
-) {
-    if (schemes.isEmpty()) {
-        EmptyHint("还没有方案。行程出现真实变化时，这里会给出改法")
-        return
-    }
-    Column(modifier = Modifier.fillMaxSize()) {
-        Text(
-            text = "按“保时间 / 保体验”生成两套，选一套采用",
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            fontSize = 12.sp,
-            color = Muted,
-        )
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            items(schemes, key = { it.id }) { scheme ->
-                SchemeCard(
-                    scheme = scheme,
-                    plan = plan,
-                    selected = scheme.id == selectedId,
-                    onClick = { onSelect(scheme.id) },
-                )
-            }
-            item { Spacer(Modifier.height(6.dp)) }
-        }
-        Surface(color = Color.White, shadowElevation = 10.dp) {
-            Button(
-                onClick = onApply,
-                enabled = selectedId != null && !loading,
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-            ) {
-                Text("采用选中的方案")
-            }
-        }
-    }
-}
-
 /** 方案弹窗：只在“需要改行程”时从底部弹出，不再占一个底部 tab */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1583,13 +1536,17 @@ fun SchemeSheet(
 @Composable
 fun NotifyScreen(
     notifications: List<NotificationRow>,
+    unread: Int,
     onCall: (NotificationRow) -> Unit,
     onCopy: (NotificationRow) -> Unit,
-    onBack: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         Text(
-            text = "共 ${notifications.size} 条",
+            text = when {
+                notifications.isEmpty() -> "还没有提示"
+                unread > 0 -> "共 ${notifications.size} 条 · 未读 $unread 条"
+                else -> "共 ${notifications.size} 条"
+            },
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             fontSize = 12.sp,
             color = Muted,
@@ -1603,14 +1560,11 @@ fun NotifyScreen(
                 ReminderRow(row = row, onCall = { onCall(row) }, onCopy = { onCopy(row) })
             }
             if (notifications.isEmpty()) {
-                item { EmptyHint("还没有需要提醒的变化。行程改动后，这里会自动出现一条。") }
+                item {
+                    EmptyHint("有突发情况、到站、天气变化时，这里会出现一条；行程改了也会记在这里。")
+                }
             }
             item { Spacer(Modifier.height(6.dp)) }
-        }
-        Surface(color = Color.White, shadowElevation = 10.dp) {
-            OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-                Text("回到行程")
-            }
         }
     }
 }

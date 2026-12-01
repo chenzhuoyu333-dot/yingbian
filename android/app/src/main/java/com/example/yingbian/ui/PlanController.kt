@@ -33,8 +33,7 @@ enum class AppScreen(val label: String) {
     Home("计划"),
     NewPlan("新建"),
     Plan("行程"),
-    Scheme("方案"),
-    Notify("提醒"),
+    Notify("通知"),
     Todo("待办"),
     Profile("我的"),
 }
@@ -408,12 +407,6 @@ class PlanController(
         if (node.overnight) return
         val at = SimpleDateFormat("HH:mm", Locale.CHINA).format(Date())
         val text = "$at 到了「${node.displayTitle}」，等你确认打卡"
-        settings?.upsertLocationNotice(
-            planId = current.planId,
-            id = "arrive:$nodeId",
-            title = "到站提醒",
-            text = text,
-        )
         upsertNoticeRow("arrive:$nodeId", "到站提醒", text)
         autoArrived = LocateResult(
             status = "on_track",
@@ -445,12 +438,6 @@ class PlanController(
         toggleArrival(nodeId)
         val text = "$at 已确认到达「${node?.displayTitle ?: result.atNodeTitle}」" +
             if (minutes > 0) "（晚到 $minutes 分钟）" else ""
-        settings?.upsertLocationNotice(
-            planId = current?.planId.orEmpty(),
-            id = "arrive:$nodeId",
-            title = "到站提醒",
-            text = text,
-        )
         upsertNoticeRow("arrive:$nodeId", "到站提醒", text)
         locateHint = null
         locateHintKey = ""
@@ -592,12 +579,12 @@ class PlanController(
             }
     }
 
-    /** 把一条系统提醒写进「提醒」历史：重启 App 后还能翻到。 */
+    /** 把一条系统提醒写进「通知」历史：重启 App 后还能翻到。 */
     private fun persistNotice(id: String, title: String, text: String) {
-        val planId = plan?.planId.orEmpty()
-        if (planId.isBlank() || id.isBlank()) return
-        settings?.upsertLocationNotice(planId, id, title, text)
-        upsertNoticeRow(id, title, text)
+        pushNotification(
+            NotificationRow(id, title, text, "知会", "管家", "patrol"),
+            upsert = true,
+        )
     }
 
     /** 用户在弹窗上确认/收起一条提醒：落一条历史。 */
@@ -796,7 +783,7 @@ class PlanController(
             impact = null
             schemes = emptyList()
             selectedSchemeId = null
-            notifications = emptyList()
+            notifications = loadLocationNotices()
             notificationSelection = emptySet()
             todos = emptyList()
             todoDone = emptySet()
@@ -921,6 +908,7 @@ class PlanController(
                 plan = cached
                 todayEmpty = false
                 offline = true
+                notifications = loadLocationNotices()
             } else {
                 error = exception.message ?: "载入失败"
             }
@@ -953,6 +941,8 @@ class PlanController(
             } else {
                 plan = repo.openPlan(target.planId)
                 todayEmpty = false
+                // 通知是收件箱：重启 App 后把本机存过的记录读回来
+                notifications = loadLocationNotices()
                 refreshPlanWeather()
             }
         } catch (exception: Exception) {
@@ -962,6 +952,7 @@ class PlanController(
                 todayEmpty = false
                 offline = true
                 weather = null
+                notifications = loadLocationNotices()
             } else {
                 plan = null
                 error = exception.message ?: "载入失败"
@@ -988,8 +979,7 @@ class PlanController(
             todayEmpty = false
             record("加了一站「" + title + "」")
             result.warnings.firstOrNull()?.let { generateNote = it }
-            // 增删站点不是一次"方案"，通知/待办重新等变化后再生成
-            notifications = emptyList()
+            // 通知页是收件箱：增删站点不清空，旧的提醒仍然能翻到
             todos = emptyList()
             todoDone = emptySet()
         } catch (exception: Exception) {
@@ -1015,7 +1005,6 @@ class PlanController(
             } else {
                 generateNote = result.unsupported.ifBlank { "这句没能改到方案上" }
             }
-            notifications = emptyList()
             todos = emptyList()
             todoDone = emptySet()
         } catch (exception: Exception) {
@@ -1048,7 +1037,6 @@ class PlanController(
             todayEmpty = false
             record("删掉了「" + title + "」")
             generateNote = "已删掉「" + title + "」，后面的站点已前移"
-            notifications = emptyList()
             todos = emptyList()
             todoDone = emptySet()
         } catch (exception: Exception) {
@@ -1187,7 +1175,8 @@ class PlanController(
             schemes = emptyList()
             selectedSchemeId = null
             schemeSheetOpen = false
-            openScreen(AppScreen.Notify)
+            // 选完方案直接回行程页：用户要看到节点被改成了什么，而不是被丢到通知页
+            openScreen(AppScreen.Plan)
             scenario = DemoScenario.RAIN
         } catch (exception: Exception) {
             error = exception.message ?: "应用方案失败"
@@ -1517,6 +1506,7 @@ class PlanController(
         offline = true
         error = null
         empty = false
+        notifications = loadLocationNotices()
     }
 
     fun resetDebugState() {
@@ -1602,14 +1592,13 @@ class PlanController(
 
     /** 同一条到站记录就地更新：待确认 → 已确认，不会多出一行。 */
     private fun upsertNoticeRow(id: String, title: String, text: String) {
-        notifications = (
-            listOf(NotificationRow(id, title, text, "info", memberName, "arrival")) +
-                notifications.filterNot { it.id == id }
-            ).take(30)
-        if (screen == AppScreen.Notify) markNotificationsRead()
+        pushNotification(
+            NotificationRow(id, title, text, "知会", memberName, "arrival"),
+            upsert = true,
+        )
     }
 
-    /** 把本地保存的到站记录读回提醒列表（新的在上面）。 */
+    /** 把本机保存的通知读回列表（新的在上面）。 */
     private fun loadLocationNotices(): List<NotificationRow> {
         val planId = plan?.planId.orEmpty()
         return settings?.locationNotices(planId).orEmpty().map { item ->
@@ -1617,17 +1606,29 @@ class PlanController(
                 id = item.id,
                 title = item.title,
                 text = item.text,
-                level = "info",
-                person = memberName,
-                kind = "arrival",
+                level = item.level.ifBlank { "知会" },
+                person = item.person.ifBlank { memberName },
+                kind = item.kind.ifBlank { "patrol" },
             )
         }
     }
 
-    /** 提醒收件箱：后来的在上面，同一条不重复塞。 */
-    private fun pushNotification(row: NotificationRow) {
-        if (notifications.any { it.id == row.id }) return
-        notifications = (listOf(row) + notifications).take(30)
+    /**
+     * 通知收件箱：后来的在上面，同一条不重复塞；同时写进本机，重启 App 后还在。
+     * 所有提示（到站 / 天气 / 落后 / 方案已采用 / 撤销）都走这里，通知页只有一个来源。
+     */
+    private fun pushNotification(row: NotificationRow, upsert: Boolean = false) {
+        if (!upsert && notifications.any { it.id == row.id }) return
+        notifications = (listOf(row) + notifications.filterNot { it.id == row.id }).take(40)
+        settings?.upsertLocationNotice(
+            planId = plan?.planId.orEmpty(),
+            id = row.id,
+            title = row.title,
+            text = row.text,
+            level = row.level,
+            person = row.person,
+            kind = row.kind,
+        )
         if (screen == AppScreen.Notify) markNotificationsRead()
     }
 
