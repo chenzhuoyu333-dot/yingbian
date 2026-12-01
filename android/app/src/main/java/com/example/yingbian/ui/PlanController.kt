@@ -1287,7 +1287,8 @@ class PlanController(
             schemes = emptyList()
             selectedSchemeId = null
             eventTitle = "到达晚到 ${result.minutes} 分钟"
-            openScreen(AppScreen.Notify)
+            // 采用后要回到行程页：用户想看到时间轴被改好，而不是被丢到提醒页
+            openScreen(AppScreen.Plan)
             checkinOpen = false
             checkinResult = null
             checkinSelectedId = null
