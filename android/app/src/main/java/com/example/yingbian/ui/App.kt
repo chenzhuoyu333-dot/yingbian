@@ -1169,6 +1169,11 @@ fun YingBianRoot() {
                 debugOpen = false
                 scope.launch { controller.demoCancelLunch() }
             },
+            onRain = {
+                // 造一场雨：没有真实降雨时也能演示「影响 → 两套方案」
+                debugOpen = false
+                scope.launch { controller.simulateRain() }
+            },
             onReset = {
                 debugOpen = false
                 scope.launch { controller.resetDemo() }

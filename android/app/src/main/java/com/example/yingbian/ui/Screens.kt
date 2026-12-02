@@ -2182,6 +2182,7 @@ fun DebugDialog(
     onFailure: () -> Unit,
     onBlocked: () -> Unit,
     onCancelLunch: () -> Unit,
+    onRain: () -> Unit,
     onReset: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -2194,6 +2195,8 @@ fun DebugDialog(
                 Spacer(Modifier.height(8.dp))
                 DebugAction("空状态：没有行程", onEmpty)
                 DebugAction("失败状态：后端超时", onFailure)
+                // 没有真雨时用它造一场雨：只在演示版行程（15:00–17:00 有户外点）上生效
+                DebugAction("模拟降雨：2 个户外点受影响 → 两套方案", onRain)
                 DebugAction("阻断演示：锁定日落点 + 降雨", onBlocked)
                 DebugAction("餐厅取消：生成可拨号的待办", onCancelLunch)
                 DebugAction("恢复：重新载入", onReset)

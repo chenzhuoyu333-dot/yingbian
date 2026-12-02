@@ -13,8 +13,8 @@ android {
         applicationId = "com.example.yingbian"
         minSdk = 24
         targetSdk = 37
-        versionCode = 33
-        versionName = "1.6.2"
+        versionCode = 34
+        versionName = "1.6.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -78,4 +78,5 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }
+
 
