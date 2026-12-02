@@ -55,10 +55,11 @@ def geofence_for(node: Node) -> tuple[int, int]:
     title = f"{node.title} {(node.poi or {}).get('category', '')}"
     if any(w in title for w in _CAMPUS_WORDS):
         return GEOFENCE["campus"]
-    if any(w in title for w in _MALL_WORDS):
-        return GEOFENCE["mall"]
+    # 公园/景区先判：「中心湖公园」这种名字里带“中心”，按商场 80 米算会永远判不到
     if any(w in title for w in _RESORT_WORDS):
         return GEOFENCE["resort"]
+    if any(w in title for w in _MALL_WORDS):
+        return GEOFENCE["mall"]
     if any(w in title for w in _STREET_WORDS):
         return GEOFENCE["street"]
     return GEOFENCE["default"]
