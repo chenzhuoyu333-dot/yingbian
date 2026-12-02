@@ -1,4 +1,4 @@
-﻿package com.example.yingbian.ui
+package com.example.yingbian.ui
 
 import android.Manifest
 import android.content.ClipData
@@ -430,15 +430,16 @@ fun YingBianRoot() {
     LaunchedEffect(repoVersion, foreground) {
         if (!foreground) return@LaunchedEffect
         while (true) {
-            // 进页面先立刻查一次，之后每 60 秒一次：到站不用再手动点“定位”
-            // 不管后台服务开没开，App 在前台就自己查：服务挂了也不会“从来不检查”
+            // 进页面先立刻查一次：到站不用再手动点“定位”。
+            // 平时 60 秒一次；人在某一站围栏里就 15 秒一次 ——
+            // 否则「停留够 2 分钟」会被 60 秒的采样拖成 3 分钟才弹。
             if (controller.plan != null && !controller.loading &&
                 locationHelper.hasPermission()
             ) {
                 val point = withContext(Dispatchers.IO) { locationHelper.currentLocation(5_000) }
                 if (point != null) controller.autoLocate(point.first, point.second)
             }
-            delay(60_000)
+            delay(if (controller.insideFence) 15_000L else 60_000L)
         }
     }
 

@@ -181,6 +181,12 @@ class PlanController(
     /** 上次自动检查的文字（“20:15 距「万胜围」320 米”），让用户看到它真的在查 */
     var lastAutoCheck by mutableStateOf("")
         private set
+    /**
+     * 人现在是不是在某一站的围栏里（服务端 cursor 的 phase=inside）。
+     * 在围栏里就查得勤一点：60 秒一次会把「停留够 2 分钟」拖成 3 分钟才弹。
+     */
+    var insideFence by mutableStateOf(false)
+        private set
     private var lastLocatePoint: Pair<Double, Double>? = null
     /** 自动定位发现的“到了/落后了”，只做卡片提示，不弹大窗 */
     var locateHint by mutableStateOf<LocateResult?>(null)
@@ -336,6 +342,8 @@ class PlanController(
     suspend fun autoLocate(lat: Double, lng: Double, now: String? = null) {
         if (plan == null) return
         val cursor = runCatching { repo.cursor(lat, lng, now) }.getOrNull()
+        // 在围栏里就把轮询间隔缩短（界面那边据此决定 15 秒还是 60 秒查一次）
+        insideFence = cursor?.phase == "inside"
         cursor?.let { state ->
             lastAutoCheck = stamp() + " " + state.message.ifBlank {
                 "距「${state.candidateTitle}」${state.distanceM} 米"

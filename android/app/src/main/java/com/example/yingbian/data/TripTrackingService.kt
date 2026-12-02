@@ -68,18 +68,34 @@ class TripTrackingService : Service() {
         val point = helper.currentLocation(8_000) ?: return
         // 已打卡的站点不再参与“落后”判断，否则人在刚打完卡的景点会被误报落后几小时
         val done = settings.arrivedNodes(settings.lastPlanId)
+
+        // 到站跟前台走同一条规则（指针 + 围栏 + 停留）：
+        // 通知里说“到了”，就必须真的待够了，不能是“离得近”
+        val cursor = runCatching { repo.cursor(point.first, point.second) }.getOrNull()
+        if (cursor != null && cursor.prompt && cursor.candidateNodeId.isNotBlank()) {
+            val key = "arrive:${cursor.candidateNodeId}"
+            if (key == lastAlertKey) return
+            lastAlertKey = key
+            showForeground("到了「${cursor.candidateTitle}」· 停留 ${cursor.stayedMin} 分钟，打开确认打卡")
+            return
+        }
+
         val result = repo.locate(point.first, point.second, skipNodeIds = done)
+        if (!result.isBehind) {
+            // 旧后端没有 /cursor 时，退回本地那套“离得近就算到”
+            if (cursor == null && result.arrived) {
+                val key = "arrive:${result.atNodeId}"
+                if (key == lastAlertKey) return
+                lastAlertKey = key
+                showForeground("已到「${result.atNodeTitle}」 · 回到应变自动打卡")
+            }
+            return
+        }
         TrackBus.publish(result)
-        if (!result.arrived && !result.isBehind) return
-        val key = if (result.arrived) "arrive:${result.atNodeId}" else "behind:${result.shouldNodeId}"
+        val key = "behind:${result.shouldNodeId}"
         if (key == lastAlertKey) return
         lastAlertKey = key
-        val text = if (result.arrived) {
-            "已到「${result.atNodeTitle}」 · 回到应变自动打卡"
-        } else {
-            "落后约 ${result.driftMinutes} 分钟 · 打开看看怎么改"
-        }
-        showForeground(text)
+        showForeground("落后约 ${result.driftMinutes} 分钟 · 打开看看怎么改")
     }
 
     private fun createChannel() {

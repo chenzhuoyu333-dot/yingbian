@@ -239,6 +239,42 @@ class GeofenceTest(unittest.TestCase):
         )
         self.assertEqual(geofence_for(meet), GEOFENCE["meet"])
 
+    def test_plan_can_pin_fence(self):
+        """「大学城北(地铁站)」名字里带“大学”会被当成校园 500 米；
+        点位里写死围栏后必须以点位为准。"""
+        station = Node(
+            id="n_x", type="place", title="大学城北(地铁站)", start=0, end=0,
+            indoor=True, confirmed=False,
+            poi={"category": "other", "fence": {"radiusM": 120, "dwellMin": 2}},
+        )
+        self.assertEqual(geofence_for(station), (120, 2))
+
+    def test_bad_fence_falls_back_to_keywords(self):
+        node = Node(
+            id="n_x", type="place", title="喜茶（正佳广场店）", start=0, end=0,
+            indoor=True, confirmed=False,
+            poi={"category": "购物", "fence": {"radiusM": 0, "dwellMin": "x"}},
+        )
+        self.assertEqual(geofence_for(node), GEOFENCE["mall"])
+
+    def test_tick_reports_pinned_fence(self):
+        cursor._STATES.clear()
+        station = Node(
+            id="n_x", type="place", title="大学城北(地铁站)", start=at("10:00"), end=at("10:30"),
+            indoor=True, confirmed=False, date=DAY,
+            poi={
+                "lat": BASE_LAT, "lng": BASE_LNG, "category": "other",
+                "fence": {"radiusM": 120, "dwellMin": 2},
+            },
+        )
+        plan = make_plan([station], plan_id="p_pin")
+        lat, lng = offset(100)          # 120 米内
+        first = tick(plan, plan.plan_id, lat, lng, at("10:01"), DAY)
+        self.assertEqual(first["radiusM"], 120)
+        self.assertFalse(first["prompt"])
+        second = tick(plan, plan.plan_id, lat, lng, at("10:03"), DAY)
+        self.assertTrue(second["prompt"])
+
 
 class CursorApiTest(unittest.TestCase):
     def setUp(self):

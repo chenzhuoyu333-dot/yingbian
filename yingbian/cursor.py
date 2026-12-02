@@ -48,8 +48,30 @@ SKIP_GRACE_MIN = 5
 EARLY_MIN = 10
 
 
+def _fence_override(node: Node) -> tuple[int, int] | None:
+    """计划里给某一站写死的围栏：poi.fence = {"radiusM": 120, "dwellMin": 2}
+
+    关键词猜不准的地方（「大学城北(地铁站)」名字里有“大学”，按校园 500 米算就太宽）
+    直接写在点位里，优先级最高。参数不合法就当没写。
+    """
+    raw = (node.poi or {}).get("fence")
+    if not isinstance(raw, dict):
+        return None
+    try:
+        radius = int(raw.get("radiusM") or 0)
+        dwell = int(raw.get("dwellMin") or 0)
+    except (TypeError, ValueError):
+        return None
+    if radius <= 0 or dwell <= 0:
+        return None
+    return radius, dwell
+
+
 def geofence_for(node: Node) -> tuple[int, int]:
-    """这一站的（半径, 停留分钟）。"""
+    """这一站的（半径, 停留分钟）。点位里写了 fence 就用点位里的。"""
+    override = _fence_override(node)
+    if override is not None:
+        return override
     if str(node.id).endswith("_meet"):
         return GEOFENCE["meet"]
     title = f"{node.title} {(node.poi or {}).get('category', '')}"
