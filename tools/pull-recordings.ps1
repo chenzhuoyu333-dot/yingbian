@@ -46,11 +46,18 @@ $dest = Join-Path $Target $model
 New-Item -ItemType Directory -Force $dest | Out-Null
 
 # 各家录屏和截图的常见目录，存在才拷
+# 华为/荣耀（MagicOS）：录屏在 Pictures/ScreenRecord，截图在 Pictures/Screenshots
+# 小米/Redmi：DCIM/ScreenRecorder；OPPO/vivo：Movies/ScreenRecorder 或 DCIM/ScreenRecorder
 $dirs = @(
-    "/sdcard/DCIM/ScreenRecorder",
-    "/sdcard/Movies/ScreenRecorder",
-    "/sdcard/DCIM/ScreenRecorder/",
+    "/sdcard/Pictures/ScreenRecord",
+    "/sdcard/Pictures/ScreenRecords",
+    "/sdcard/Pictures/Screenrecords",
+    "/sdcard/Pictures/ScreenRecordings",
     "/sdcard/Pictures/Screenshots",
+    "/sdcard/DCIM/ScreenRecorder",
+    "/sdcard/DCIM/ScreenRecord",
+    "/sdcard/Movies/ScreenRecorder",
+    "/sdcard/Movies/ScreenRecord",
     "/sdcard/DCIM/Screenshots",
     "/sdcard/DCIM/Camera",
     "/sdcard/Pictures/WeiXin",
@@ -73,6 +80,24 @@ if ($total -gt 0) {
     Line "拷完 $total 个新文件 → $dest" "Green"
     Start-Process explorer.exe $dest
 } else {
-    Line "没有新文件。检查手机里录屏存在哪（相册 → 录屏/视频），或需要 root 才能访问的目录。" "Yellow"
-    Line "目标文件夹：$dest" "Gray"
+    # 常见目录都没有：全盘找最近一天的视频（荣耀/华为有时候存在别的目录）
+    Line "常见目录里没找到，正在全盘找最近一天的视频..." "Yellow"
+    $found = (& $adb shell "find /sdcard -maxdepth 4 -iname '*.mp4' -mtime -1 2>/dev/null") |
+        ForEach-Object { $_.Trim() } |
+        Where-Object { $_ -match "\.mp4$" } |
+        Select-Object -Unique
+    if ($found) {
+        foreach ($path in $found) {
+            Line "  $path" "DarkGray"
+            & $adb pull -a $path $dest 2>&1 | Out-Null
+            $total++
+        }
+        Line "拷完 $total 个文件 → $dest" "Green"
+        Start-Process explorer.exe $dest
+    } else {
+        Line "没找到。两个办法：" "Red"
+        Line "  1. 手机相册 → 视频 → 长按录屏 → 分享到电脑（微信/邮件）" "Yellow"
+        Line "  2. 告诉我手机里录屏在哪个目录，我把它加进脚本" "Yellow"
+        Line "目标文件夹：$dest" "Gray"
+    }
 }
