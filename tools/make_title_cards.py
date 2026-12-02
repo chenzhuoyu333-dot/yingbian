@@ -13,7 +13,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 W, H = 1080, 1920
-OUT = Path(__file__).resolve().parent.parent.parent / "软创" / "交付" / "转场卡"
+OUT = Path(__file__).resolve().parent.parent.parent / "软创" / "交付" / "转场卡2"
 
 BOLD = r"C:\Windows\Fonts\msyhbd.ttc"
 REG = r"C:\Windows\Fonts\msyh.ttc"
@@ -28,15 +28,15 @@ BG_BOTTOM = (253, 252, 255)
 CHIP_BG = (239, 233, 248)
 LINE = (236, 232, 244)
 
-# (文件名, 第几段, 标题, 副标题, 你会看到)
+# (文件名, 标题, 副标题, 你会看到)  —— 第几段按顺序自动编号
 CARDS = [
-    ("00_封面", "", "应变", "让计划跟得上变化", "一张能改的行程图"),
-    ("01_生成行程", "第 1 段", "一句话生成行程", "日期、出发点、一句偏好\n一键排出可执行的节点", "偏好 → 生成 → 12 个节点"),
-    ("02_到站打卡", "第 2 段", "到站，它知道", "进围栏不算到，站够时间才算\n不是离得近就弹", "停留 2/2 分钟 → 确认打卡"),
-    ("03_偏好美食", "第 3 段", "说一句想吃什么", "地点全部来自高德检索\n模型只负责听懂你想怎么玩", "一句话 → 换掉一站"),
-    ("04_降雨方案", "第 4 段", "下雨了，谁说了算？", "15:00 起中雨，两个户外点受影响\nA 保时间 / B 保体验", "影响面板 → 两套方案 → 采用"),
-    ("05_撤销", "第 5 段", "改错了能退", "采用之后不满意\n一键退回上一版", "撤销 → 节点恢复原样"),
-    ("06_晚点方案", "第 6 段", "晚了 12 分钟", "只改受影响的那一段\n不推倒重来", "落后提醒 → 两套改法"),
+    ("01_生成计划", "一句话排出一整天", "日期、出发点、一句偏好\n从空白到可执行的节点", "偏好 → 生成 → 节点落位"),
+    ("02_偏好", "偏好不是摆设", "勾了兴趣、说了口味\n挑地点时真的按它来", "口味偏好 → 换了餐厅"),
+    ("03_自主加站", "想加一站，随时加", "搜一个地点，插到顺路的位置\n后面全部自动顺延", "加一站 → 时间轴重排"),
+    ("04_撤销", "改错了，一键退回", "每次改动都有版本\n不满意就退回上一版", "撤销 → 节点恢复原样"),
+    ("05_到站定位", "到没到，它自己看", "后台自动定位你的行踪\n站进围栏不算到，停够才算", "停留 2/2 分钟 → 确认打卡"),
+    ("06_天气改方案", "下雨了，方案自己变", "两个户外点受影响\nA 保时间 / B 保体验", "影响面板 → 两套方案 → 采用"),
+    ("07_迟到改方案", "晚了 12 分钟", "只改受影响的那一段\n不推倒重来", "落后提醒 → 两套改法"),
 ]
 
 
@@ -123,13 +123,12 @@ def bottom_nav(draw: ImageDraw.ImageDraw) -> None:
         draw.text((cx - tw / 2, top + 106), text, font=font(REG, 28), fill=color)
 
 
-def card_image(name: str, index: str, title: str, subtitle: str, hint: str) -> Image.Image:
+def card_image(name: str, step: int, total_steps: int, title: str, subtitle: str, hint: str) -> Image.Image:
     img = gradient_bg()
     draw = ImageDraw.Draw(img)
     status_bar(draw)
 
-    if index:
-        draw.text((84, 168), f"{index} / 共 6 段", font=font(REG, 28), fill=MUTED)
+    draw.text((84, 168), f"第 {step} 段 / 共 {total_steps} 段", font=font(REG, 28), fill=MUTED)
     brand = "应变 · 演示"
     bw = draw.textlength(brand, font=font(REG, 28))
     draw.text((W - 84 - bw, 168), brand, font=font(REG, 28), fill=MUTED)
@@ -148,13 +147,13 @@ def card_image(name: str, index: str, title: str, subtitle: str, hint: str) -> I
     text_w = x1 - x0 - pad * 2
 
     # 量一遍高度（先排版再整体垂直居中，避免卡片下半截空一块）
-    chips = index.split("第")[1].split("段")[0].strip() if index else ""
+    chips = str(step)
     entries = []
     if chips:
-        entries.append(("chip", f"STEP 0{chips}", font(BOLD, 26), PURPLE, 52, 0))
-    title_size = 92 if not index else 76
+        entries.append(("chip", f"STEP {int(chips):02d}", font(BOLD, 26), PURPLE, 52, 0))
+    title_size = 76
     tfont = font(BOLD, title_size)
-    entries.append(("text", title, tfont, INK, int(title_size * 1.3), 40 if chips else 0))
+    entries.append(("text", title, tfont, INK, int(title_size * 1.3), 40))
     sfont = font(REG, 36)
     entries.append(("text", subtitle, sfont, BODY, 56, 26))
     entries.append(("line", "", None, None, 0, 46))
@@ -187,10 +186,10 @@ def card_image(name: str, index: str, title: str, subtitle: str, hint: str) -> I
 
     # 进度圆点
     dots_y = 1270
-    total_dots = 6
+    total_dots = total_steps
     gap = 40
     start_x = W / 2 - (total_dots - 1) * gap / 2
-    active = int(chips) if chips else 0
+    active = step
     for i in range(total_dots):
         cx = start_x + i * gap
         color = PURPLE if i + 1 == active else (218, 212, 232)
@@ -202,8 +201,9 @@ def card_image(name: str, index: str, title: str, subtitle: str, hint: str) -> I
 
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
-    for name, index, title, subtitle, hint in CARDS:
-        img = card_image(name, index, title, subtitle, hint)
+    total = len(CARDS)
+    for i, (name, title, subtitle, hint) in enumerate(CARDS, start=1):
+        img = card_image(name, i, total, title, subtitle, hint)
         path = OUT / f"{name}.png"
         img.save(path, "PNG")
         print("已生成", path)
@@ -211,5 +211,7 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
 
 
